@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Ticket } from "lucide-react"
+import { Printer, Share2, Ticket } from "lucide-react"
 import { QRCode } from "@ttsalpha/qrcode"
 import type { RouteItem, Train } from "@/lib/api/types"
 import {
@@ -19,18 +19,16 @@ import {
   isVoucherBookable,
   KNOWN_VOUCHER_ERRORS,
   normalizeIsraeliMobile,
-  voucherToHash,
   voucherTrip,
-  VOUCHER_PAGE_PATH,
   VOUCHER_STATION_ID,
-  type SharedVoucher,
   type StoredVoucher,
 } from "@/lib/voucher"
 import { storedVouchers, voucherPhone } from "@/lib/storage"
 import { useStoredVouchers } from "@/hooks/use-stored"
 import { dateKey, formatClock, naiveNow } from "@/lib/time"
 import { trackEvent } from "@/lib/analytics"
-import { localePath, useLocale, useT, type TranslationKey } from "@/i18n"
+import { dir, useLocale, useT, type TranslationKey } from "@/i18n"
+import { Tooltip } from "../tooltip"
 
 const CODE_LENGTH = 5
 const RESEND_COOLDOWN_SECONDS = 30
@@ -96,6 +94,12 @@ export function VoucherCard({ route }: { route: RouteItem }) {
         ? t(low ? "voucher.almostSoldOut" : "voucher.seatsAvailable", { count: remaining })
         : null
 
+  const subtitle = t("voucher.trainOnDate", {
+    trainNumber: train.trainNumber,
+    date: date.split("-").reverse().join("."),
+    departure: formatClock(train.departureTime),
+  })
+
   const show = () => {
     setOpen(true)
     dialog.current?.showModal()
@@ -127,20 +131,14 @@ export function VoucherCard({ route }: { route: RouteItem }) {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-[18px] font-bold">{title}</h3>
-                <p className="text-[13px] text-muted">
-                  {t("voucher.trainOnDate", {
-                    trainNumber: train.trainNumber,
-                    date: date.split("-").reverse().join("."),
-                    departure: formatClock(train.departureTime),
-                  })}
-                </p>
+                <p className="text-[13px] text-muted">{subtitle}</p>
               </div>
               <button type="button" className="btn-ghost px-3 py-1.5 print:hidden" onClick={() => dialog.current?.close()}>
                 {t("voucher.close")}
               </button>
             </div>
             {voucher ? (
-              <VoucherTicket voucher={voucher} onRemoved={() => dialog.current?.close()} />
+              <VoucherTicket voucher={voucher} title={title} subtitle={subtitle} onRemoved={() => dialog.current?.close()} />
             ) : (
               <BookingFlow train={train} remaining={remaining} />
             )}
@@ -410,8 +408,24 @@ function PassengersStep({ train, remaining, onExpired }: { train: Train; remaini
   )
 }
 
-function VoucherTicket({ voucher, onRemoved }: { voucher: StoredVoucher; onRemoved: () => void }) {
+function VoucherTicket({
+  voucher,
+  title,
+  subtitle,
+  onRemoved,
+}: {
+  voucher: StoredVoucher
+  title: string
+  subtitle: string
+  onRemoved: () => void
+}) {
   const t = useT()
+  const locale = useLocale()
+  const qr = useRef<HTMLDivElement>(null)
+  const image = useRef<Promise<File | null> | null>(null)
+  const passengers = voucher.passengers === 1 ? t("voucher.forOne") : t("voucher.forMany", { count: voucher.passengers })
+  const code = formatConfirmationCode(voucher.confirmationCode)
+
   const remove = () => {
     if (!window.confirm(t("voucher.removeConfirm"))) return
     storedVouchers.remove(voucher.confirmationCode, naiveNow())
@@ -419,126 +433,116 @@ function VoucherTicket({ voucher, onRemoved }: { voucher: StoredVoucher; onRemov
     onRemoved()
   }
 
-  return (
-    <VoucherPass voucher={voucher} canSendToPhone>
-      <button type="button" className="btn-ghost px-2 py-1 text-[13px] print:hidden" onClick={remove}>
-        {t("voucher.removeCancelled")}
-      </button>
-    </VoucherPass>
-  )
-}
-
-export const voucherTitleKey = (voucher: Pick<SharedVoucher, "fromStationId">): TranslationKey =>
-  voucher.fromStationId === VOUCHER_STATION_ID ? "voucher.titleFrom" : "voucher.titleTo"
-
-/**
- * The pass: QR, code and passengers, with share, send-to-phone and print.
- * Israel Rail's SMS has only the code and no QR, so these are how the QR reaches the phone people travel with.
- */
-export function VoucherPass({
-  voucher,
-  canSendToPhone,
-  children,
-}: {
-  voucher: SharedVoucher
-  /** Off on the page a link opens: that page already is the phone. */
-  canSendToPhone?: boolean
-  children?: ReactNode
-}) {
-  const t = useT()
-  const locale = useLocale()
-  const [toPhone, setToPhone] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const link = `${location.origin}${localePath(locale, VOUCHER_PAGE_PATH)}#${voucherToHash(voucher)}`
+  // Drawn ahead of time: Safari only opens the share sheet if share() runs right on the tap, not after awaiting a render.
+  const lines = { title, subtitle, codeLabel: t("voucher.confirmationCode"), code, passengers, hint: t("voucher.cancelHint") }
+  const key = JSON.stringify(lines)
   useEffect(() => {
-    if (!copied) return
-    const id = setTimeout(() => setCopied(false), 4000)
-    return () => clearTimeout(id)
-  }, [copied])
-  const passengers = voucher.passengers === 1 ? t("voucher.forOne") : t("voucher.forMany", { count: voucher.passengers })
+    const svg = qr.current?.querySelector("svg")
+    image.current = svg ? drawVoucherImage(svg, JSON.parse(key), dir(locale), `voucher-${voucher.trainNumber}-${voucher.departureDate}.png`) : null
+  }, [key, locale, voucher.trainNumber, voucher.departureDate])
 
   const share = async () => {
-    setCopied(false)
-    const text = t("voucher.shareText", {
-      title: t(voucherTitleKey(voucher)),
-      trainNumber: voucher.trainNumber,
-      date: voucher.departureDate.split("-").reverse().join("."),
-      departure: formatClock(voucher.departureTime),
-      passengers,
-      code: formatConfirmationCode(voucher.confirmationCode),
-    })
-    if (navigator.share) {
+    const file = await image.current
+    if (!file) return
+    if (navigator.canShare?.({ files: [file] })) {
       try {
-        await navigator.share({ title: t(voucherTitleKey(voucher)), text, url: link })
+        await navigator.share({ files: [file], title })
         trackEvent("voucher_shared")
         return
       } catch (error) {
-        // Closing the share sheet is a choice, not a failure; anything else falls back to copying.
+        // Closing the share sheet is a choice, not a failure; anything else falls back to saving the image.
         if (error instanceof DOMException && error.name === "AbortError") return
       }
     }
-    try {
-      await navigator.clipboard.writeText(`${text}
-${link}`)
-      setCopied(true)
-      trackEvent("voucher_link_copied")
-    } catch {
-      window.prompt(t("voucher.copyManually"), link)
-    }
+    const url = URL.createObjectURL(file)
+    const link = Object.assign(document.createElement("a"), { href: url, download: file.name })
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    trackEvent("voucher_image_saved")
   }
 
   return (
     <div className="flex flex-col items-center gap-3 text-center">
       {/* Same library and settings as the app's voucher screen; white in dark mode too, so scanners keep the contrast */}
-      <div className="rounded-xl bg-white p-3">
+      <div ref={qr} className="rounded-xl bg-white p-3">
         <QRCode
-          value={toPhone ? link : voucher.confirmationCode}
-          // The link holds ~4x the modules of the bare code, so it gets more room to stay scannable.
-          size={toPhone ? 240 : 180}
+          value={voucher.confirmationCode}
+          size={180}
           margin={0}
           qr={{ errorCorrectionLevel: "M" }}
           backgroundColor="white"
           dotColor="black"
-          ariaLabel={t(toPhone ? "voucher.scanToOpen" : "voucher.confirmationCode")}
+          ariaLabel={t("voucher.confirmationCode")}
           aria-hidden
         />
       </div>
-      {toPhone ? (
-        <>
-          <p className="max-w-[260px] text-[15px] font-semibold">{t("voucher.scanToOpen")}</p>
-          <button type="button" className="btn-secondary" onClick={() => setToPhone(false)}>
-            {t("voucher.backToVoucher")}
+      <p className="text-[13px] text-muted">{t("voucher.confirmationCode")}</p>
+      <p dir="ltr" className="select-all text-[30px] font-bold tracking-wider tabular-nums">
+        {code}
+      </p>
+      <p className="text-[15px] font-semibold">{passengers}</p>
+      <p className="text-[13px] text-muted">{t("voucher.cancelHint")}</p>
+      <div className="flex items-center gap-1 print:hidden">
+        <Tooltip label={t("voucher.share")}>
+          <button type="button" onClick={share} className="icon-btn" aria-label={t("voucher.share")}>
+            <Share2 className="size-5" />
           </button>
-        </>
-      ) : (
-        <>
-          <p className="text-[13px] text-muted">{t("voucher.confirmationCode")}</p>
-          <p dir="ltr" className="select-all text-[30px] font-bold tracking-wider tabular-nums">
-            {formatConfirmationCode(voucher.confirmationCode)}
-          </p>
-          <p className="text-[15px] font-semibold">{passengers}</p>
-          <p className="text-[13px] text-muted">{t("voucher.cancelHint")}</p>
-          <div className="flex flex-wrap justify-center gap-2 print:hidden">
-            <button type="button" className="btn-secondary" onClick={share}>
-              {t("voucher.share")}
-            </button>
-            {canSendToPhone && (
-              <button type="button" className="btn-secondary" onClick={() => setToPhone(true)}>
-                {t("voucher.openOnPhone")}
-              </button>
-            )}
-            <button type="button" className="btn-secondary" onClick={() => window.print()}>
-              {t("voucher.print")}
-            </button>
-          </div>
-          {copied && (
-            <p role="status" className="text-[13px] text-muted print:hidden">
-              {t("voucher.copied")}
-            </p>
-          )}
-          {children}
-        </>
-      )}
+        </Tooltip>
+        <Tooltip label={t("voucher.print")}>
+          <button type="button" onClick={() => window.print()} className="icon-btn" aria-label={t("voucher.print")}>
+            <Printer className="size-5" />
+          </button>
+        </Tooltip>
+      </div>
+      <button type="button" className="btn-ghost px-2 py-1 text-[13px] print:hidden" onClick={remove}>
+        {t("voucher.removeCancelled")}
+      </button>
     </div>
   )
+}
+
+/** A PNG of the pass (title, train, QR, code, passengers) on white, for sharing to a phone's gallery or a chat. */
+async function drawVoucherImage(
+  svg: SVGSVGElement,
+  lines: { title: string; subtitle: string; codeLabel: string; code: string; passengers: string; hint: string },
+  direction: CanvasDirection,
+  name: string,
+): Promise<File | null> {
+  try {
+    const qrUrl = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }))
+    const qr = new Image()
+    qr.src = qrUrl
+    await Promise.all([qr.decode(), document.fonts.ready]).finally(() => URL.revokeObjectURL(qrUrl))
+
+    const width = 600
+    const height = 640
+    const scale = 2
+    const canvas = Object.assign(document.createElement("canvas"), { width: width * scale, height: height * scale })
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return null
+    ctx.scale(scale, scale)
+    ctx.fillStyle = "#fff"
+    ctx.fillRect(0, 0, width, height)
+    ctx.textAlign = "center"
+    ctx.direction = direction
+    const text = (value: string, y: number, font: string, color = "#000", dir: CanvasDirection = direction) => {
+      ctx.font = `${font} Heebo, system-ui, sans-serif`
+      ctx.fillStyle = color
+      ctx.direction = dir
+      ctx.fillText(value, width / 2, y, width - 48)
+    }
+    text(lines.title, 60, "bold 28px")
+    text(lines.subtitle, 96, "18px", "#555")
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(qr, (width - 300) / 2, 124, 300, 300)
+    text(lines.codeLabel, 466, "16px", "#555")
+    text(lines.code, 516, "bold 44px", "#000", "ltr")
+    text(lines.passengers, 560, "bold 20px")
+    text(lines.hint, 600, "15px", "#555")
+
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"))
+    return blob && new File([blob], name, { type: "image/png" })
+  } catch {
+    return null
+  }
 }

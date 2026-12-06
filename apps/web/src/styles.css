@@ -544,18 +544,25 @@ html:active-view-transition-type(page)::view-transition-new(root) {
     /* Dark mode would otherwise paint the page margins dark when "background graphics" is on. */
     color-scheme: light;
   }
-  body:has(.voucher-print) * {
-    visibility: hidden;
+  /* Removed, not just invisible: hidden content still takes room and spilled the print onto a second page. */
+  body:has(.voucher-print) *:not(:has(.voucher-print), .voucher-print, .voucher-print *) {
+    display: none !important;
   }
-  body:has(.voucher-print) .voucher-print,
+  /* The cards around the dialog stay in the tree; drop their frames and padding so only the voucher shows. */
+  body:has(.voucher-print) :has(.voucher-print) {
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: none !important;
+  }
   body:has(.voucher-print) .voucher-print * {
-    visibility: visible;
     color: #000;
   }
-  body:has(.voucher-print) .voucher-print {
-    position: fixed;
-    inset: 0 0 auto;
+  dialog:has(.voucher-print) {
+    position: static;
     margin: 0 auto;
+    border: 0;
+    box-shadow: none;
     background: #fff;
   }
   dialog:has(.voucher-print)::backdrop {

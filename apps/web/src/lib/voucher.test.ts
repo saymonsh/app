@@ -1,16 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { Train } from "@/lib/api/types"
 import { naiveFromParts } from "@/lib/time"
-import {
-  findVoucher,
-  formatConfirmationCode,
-  getVoucherTrain,
-  isVoucherBookable,
-  normalizeIsraeliMobile,
-  voucherFromHash,
-  voucherToHash,
-  type StoredVoucher,
-} from "./voucher"
+import { findVoucher, formatConfirmationCode, getVoucherTrain, isVoucherBookable, normalizeIsraeliMobile, type StoredVoucher } from "./voucher"
 
 const train = (from: string, to: string, number = 101) =>
   ({
@@ -73,28 +64,4 @@ describe("findVoucher", () => {
 
 test("formatConfirmationCode groups by four", () => {
   expect(formatConfirmationCode("123456789")).toBe("1234 5678 9")
-})
-
-describe("voucher links", () => {
-  const shared = {
-    confirmationCode: "987654321",
-    trainNumber: 101,
-    departureDate: "2026-12-07",
-    departureTime: naiveFromParts("2026-12-07", "08:00"),
-    fromStationId: "3700",
-    toStationId: "680",
-    passengers: 2,
-  }
-  test("round-trips through the #fragment", () => {
-    expect(voucherFromHash("#" + voucherToHash(shared))).toEqual(shared)
-  })
-  test("rejects a cut or tampered link", () => {
-    const hash = voucherToHash(shared)
-    expect(voucherFromHash(hash.replace(/&n=2$/, ""))).toBeUndefined()
-    expect(voucherFromHash(hash.replace("c=987654321", "c=98a"))).toBeUndefined()
-    expect(voucherFromHash(hash.replace("h=08%3A00", "h=25%3A00"))).toBeUndefined()
-    expect(voucherFromHash(hash.replace("n=2", "n=0"))).toBeUndefined()
-    expect(voucherFromHash(hash.replace("d=2026-12-07", "d=2026-13-45"))).toBeUndefined()
-    expect(voucherFromHash("")).toBeUndefined()
-  })
 })

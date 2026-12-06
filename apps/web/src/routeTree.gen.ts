@@ -23,7 +23,6 @@ import { Route as SiteThankYouRouteImport } from './routes/_site/thank-you'
 import { Route as SitemapsPagesRouteImport } from './routes/sitemaps/pages'
 import { Route as Char123LocaleChar125IndexRouteImport } from './routes/{-$locale}/index'
 import { Route as Char123LocaleChar125PrivacyPolicyRouteImport } from './routes/{-$locale}/privacy-policy'
-import { Route as Char123LocaleChar125VoucherRouteImport } from './routes/{-$locale}/voucher'
 import { Route as SiteReleases2Dot8RouteImport } from './routes/_site/releases/2[.]8'
 import { Route as SitemapsRoutesPageRouteImport } from './routes/sitemaps/routes.$page'
 import { Route as CalendarRoutesFromChar123toChar125DoticsRouteImport } from './routes/calendar/routes.$from.{$to}[.]ics'
@@ -103,12 +102,6 @@ const Char123LocaleChar125PrivacyPolicyRoute =
     path: '/privacy-policy',
     getParentRoute: () => Char123LocaleChar125RouteRoute,
   } as any)
-const Char123LocaleChar125VoucherRoute =
-  Char123LocaleChar125VoucherRouteImport.update({
-    id: '/voucher',
-    path: '/voucher',
-    getParentRoute: () => Char123LocaleChar125RouteRoute,
-  } as any)
 const SiteReleases2Dot8Route = SiteReleases2Dot8RouteImport.update({
   id: '/releases/2.8',
   path: '/releases/2.8',
@@ -152,7 +145,6 @@ export interface FileRoutesByFullPath {
   '/thank-you': typeof SiteThankYouRoute
   '/sitemaps/pages': typeof SitemapsPagesRoute
   '/{-$locale}/privacy-policy': typeof Char123LocaleChar125PrivacyPolicyRoute
-  '/{-$locale}/voucher': typeof Char123LocaleChar125VoucherRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/releases/2.8': typeof SiteReleases2Dot8Route
   '/sitemaps/routes/$page': typeof SitemapsRoutesPageRoute
@@ -173,7 +165,6 @@ export interface FileRoutesByTo {
   '/thank-you': typeof SiteThankYouRoute
   '/sitemaps/pages': typeof SitemapsPagesRoute
   '/{-$locale}/privacy-policy': typeof Char123LocaleChar125PrivacyPolicyRoute
-  '/{-$locale}/voucher': typeof Char123LocaleChar125VoucherRoute
   '/{-$locale}': typeof Char123LocaleChar125IndexRoute
   '/releases/2.8': typeof SiteReleases2Dot8Route
   '/sitemaps/routes/$page': typeof SitemapsRoutesPageRoute
@@ -196,7 +187,6 @@ export interface FileRoutesById {
   '/_site/thank-you': typeof SiteThankYouRoute
   '/sitemaps/pages': typeof SitemapsPagesRoute
   '/{-$locale}/privacy-policy': typeof Char123LocaleChar125PrivacyPolicyRoute
-  '/{-$locale}/voucher': typeof Char123LocaleChar125VoucherRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/_site/releases/2.8': typeof SiteReleases2Dot8Route
   '/sitemaps/routes/$page': typeof SitemapsRoutesPageRoute
@@ -220,7 +210,6 @@ export interface FileRouteTypes {
     | '/thank-you'
     | '/sitemaps/pages'
     | '/{-$locale}/privacy-policy'
-    | '/{-$locale}/voucher'
     | '/{-$locale}/'
     | '/releases/2.8'
     | '/sitemaps/routes/$page'
@@ -241,7 +230,6 @@ export interface FileRouteTypes {
     | '/thank-you'
     | '/sitemaps/pages'
     | '/{-$locale}/privacy-policy'
-    | '/{-$locale}/voucher'
     | '/{-$locale}'
     | '/releases/2.8'
     | '/sitemaps/routes/$page'
@@ -263,7 +251,6 @@ export interface FileRouteTypes {
     | '/_site/thank-you'
     | '/sitemaps/pages'
     | '/{-$locale}/privacy-policy'
-    | '/{-$locale}/voucher'
     | '/{-$locale}/'
     | '/_site/releases/2.8'
     | '/sitemaps/routes/$page'
@@ -382,13 +369,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char123LocaleChar125PrivacyPolicyRouteImport
       parentRoute: typeof Char123LocaleChar125RouteRoute
     }
-    '/{-$locale}/voucher': {
-      id: '/{-$locale}/voucher'
-      path: '/voucher'
-      fullPath: '/{-$locale}/voucher'
-      preLoaderRoute: typeof Char123LocaleChar125VoucherRouteImport
-      parentRoute: typeof Char123LocaleChar125RouteRoute
-    }
     '/_site/releases/2.8': {
       id: '/_site/releases/2.8'
       path: '/releases/2.8'
@@ -429,7 +409,6 @@ declare module '@tanstack/react-router' {
 
 interface Char123LocaleChar125RouteRouteChildren {
   Char123LocaleChar125PrivacyPolicyRoute: typeof Char123LocaleChar125PrivacyPolicyRoute
-  Char123LocaleChar125VoucherRoute: typeof Char123LocaleChar125VoucherRoute
   Char123LocaleChar125IndexRoute: typeof Char123LocaleChar125IndexRoute
   Char123LocaleChar125RoutesFromToRoute: typeof Char123LocaleChar125RoutesFromToRoute
 }
@@ -438,7 +417,6 @@ const Char123LocaleChar125RouteRouteChildren: Char123LocaleChar125RouteRouteChil
   {
     Char123LocaleChar125PrivacyPolicyRoute:
       Char123LocaleChar125PrivacyPolicyRoute,
-    Char123LocaleChar125VoucherRoute: Char123LocaleChar125VoucherRoute,
     Char123LocaleChar125IndexRoute: Char123LocaleChar125IndexRoute,
     Char123LocaleChar125RoutesFromToRoute:
       Char123LocaleChar125RoutesFromToRoute,

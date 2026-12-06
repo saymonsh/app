@@ -212,17 +212,8 @@ export const he = {
   "voucher.removeCancelled": "כבר ביטלת? להסרה מהדפדפן",
   "voucher.removeConfirm": "יש להסיר רק אם השובר בוטל דרך הקישור ב-SMS מרכבת ישראל. השובר יוסר מהדפדפן הזה בלבד.",
   "voucher.close": "סגירה",
-  "voucher.share": "שיתוף",
-  "voucher.openOnPhone": "פתיחה בטלפון",
-  "voucher.scanToOpen": "סורקים במצלמה של הטלפון, והשובר נפתח שם",
-  "voucher.backToVoucher": "חזרה לשובר",
-  "voucher.print": "הדפסה",
-  "voucher.copied": "פרטי השובר והקישור הועתקו",
-  "voucher.copyManually": "קישור לשובר:",
-  "voucher.shareText": "{title} · רכבת {trainNumber} · {date} · {departure} · {passengers} · קוד השובר {code}",
-  "voucher.pageTitle": "שובר נסיעה לירושלים - יצחק נבון",
-  "voucher.pageDescription": "שובר כניסה לתחנת ירושלים - יצחק נבון, שנשלח מ-Better Rail.",
-  "voucher.linkInvalid": "הקישור לא שלם, ולכן אין שובר להציג. כדאי לפתוח אותו שוב מההודעה המקורית, או להעתיק אותו במלואו.",
+  "voucher.share": "שיתוף תמונה של השובר",
+  "voucher.print": "הדפסת השובר",
 } as const
 
 export type TranslationKey = keyof typeof he

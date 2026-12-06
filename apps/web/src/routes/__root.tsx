@@ -6,7 +6,6 @@ import heeboHebrew from "../fonts/Heebo-hebrew.woff2?url"
 import heeboLatin from "../fonts/Heebo-latin.woff2?url"
 import { defaultLocale, dir, htmlLang, isLocale, type Locale } from "@/i18n"
 import { POSTHOG_SNIPPET } from "@/lib/analytics"
-import { SHARED_VOUCHER_KEY } from "@/lib/storage"
 import { APP_STORE_ID, SITE_NAME } from "@/lib/seo"
 import { RouteAnnouncer } from "@/components/route-announcer"
 
@@ -14,11 +13,6 @@ interface RouterContext {
   queryClient: QueryClient
 }
 
-/**
- * A voucher link carries the voucher after `#`. Analytics records the full address, so this moves it into this tab's
- * sessionStorage (where the page reads it, reloads included) and drops it from the address before PostHog loads.
- */
-const VOUCHER_LINK_SCRIPT = `(function(){try{if(!/^(\\/en)?\\/voucher\\/?$/.test(location.pathname)||location.hash.length<2)return;var h=location.hash.slice(1);try{sessionStorage.setItem('${SHARED_VOUCHER_KEY}',h)}catch(e){window.__sharedVoucher=h}history.replaceState(history.state,'',location.pathname+location.search)}catch(e){}})();`
 /** Applies the dark class before first paint from the stored override, else the OS setting; re-applies on changes. */
 const THEME_SCRIPT = `(function(){try{var k='better-rail:theme',m=window.matchMedia('(prefers-color-scheme: dark)');var a=function(){var s=null;try{s=JSON.parse(localStorage.getItem(k))}catch(e){}var d=s==='dark'||(s!=='light'&&m.matches);document.documentElement.classList.toggle('dark',d);var t=document.getElementById('theme-color-override');if(s!=='dark'&&s!=='light'){if(t)t.remove();return}if(!t){t=document.createElement('meta');t.id='theme-color-override';t.name='theme-color';document.head.prepend(t)}t.content=d?'#000000':'#f2f2f7'};a();m.addEventListener('change',a);window.addEventListener('better-rail:storage',a);window.addEventListener('storage',a)}catch(e){}})();`
 
@@ -44,7 +38,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       { rel: "icon", type: "image/png", sizes: "16x16", href: "/assets/favicon/favicon-16x16.png" },
       { rel: "manifest", href: "/site.webmanifest" },
     ],
-    scripts: [{ children: VOUCHER_LINK_SCRIPT }, { children: THEME_SCRIPT }, ...(import.meta.env.PROD ? [{ children: POSTHOG_SNIPPET }] : [])],
+    scripts: [{ children: THEME_SCRIPT }, ...(import.meta.env.PROD ? [{ children: POSTHOG_SNIPPET }] : [])],
   }),
   shellComponent: RootDocument,
   component: Outlet,
