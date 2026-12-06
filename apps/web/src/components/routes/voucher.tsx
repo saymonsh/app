@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Ticket } from "lucide-react"
+import { QRCode } from "@ttsalpha/qrcode"
 import type { RouteItem, Train } from "@/lib/api/types"
 import {
   getVoucherAvailability,
@@ -417,6 +418,18 @@ function VoucherTicket({ voucher, onRemoved }: { voucher: StoredVoucher; onRemov
 
   return (
     <div className="flex flex-col items-center gap-3 text-center">
+      {/* Same library and settings as the app's voucher screen; white in dark mode too, so scanners keep the contrast */}
+      <div className="rounded-xl bg-white p-3">
+        <QRCode
+          value={voucher.confirmationCode}
+          size={180}
+          margin={0}
+          qr={{ errorCorrectionLevel: "M" }}
+          backgroundColor="white"
+          dotColor="black"
+          aria-hidden
+        />
+      </div>
       <p className="text-[13px] text-muted">{t("voucher.confirmationCode")}</p>
       <p dir="ltr" className="select-all text-[30px] font-bold tracking-wider tabular-nums">
         {formatConfirmationCode(voucher.confirmationCode)}
