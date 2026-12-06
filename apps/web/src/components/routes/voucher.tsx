@@ -423,6 +423,8 @@ function VoucherTicket({
   const locale = useLocale()
   const qr = useRef<HTMLDivElement>(null)
   const image = useRef<Promise<File | null> | null>(null)
+  // No image (the drawing failed) means no share button, rather than a button that does nothing.
+  const [hasImage, setHasImage] = useState(true)
   const passengers = voucher.passengers === 1 ? t("voucher.forOne") : t("voucher.forMany", { count: voucher.passengers })
   const code = formatConfirmationCode(voucher.confirmationCode)
 
@@ -438,7 +440,10 @@ function VoucherTicket({
   const key = JSON.stringify(lines)
   useEffect(() => {
     const svg = qr.current?.querySelector("svg")
-    image.current = svg ? drawVoucherImage(svg, JSON.parse(key), dir(locale), `voucher-${voucher.trainNumber}-${voucher.departureDate}.png`) : null
+    const drawn = svg ? drawVoucherImage(svg, JSON.parse(key), dir(locale), `voucher-${voucher.trainNumber}-${voucher.departureDate}.png`) : null
+    image.current = drawn
+    if (!drawn) setHasImage(false)
+    else void drawn.then((file) => image.current === drawn && setHasImage(file !== null))
   }, [key, locale, voucher.trainNumber, voucher.departureDate])
 
   const share = async () => {
@@ -482,12 +487,15 @@ function VoucherTicket({
       </p>
       <p className="text-[15px] font-semibold">{passengers}</p>
       <p className="text-[13px] text-muted">{t("voucher.cancelHint")}</p>
-      <div className="flex items-center gap-1 print:hidden">
-        <Tooltip label={t("voucher.share")}>
-          <button type="button" onClick={share} className="icon-btn" aria-label={t("voucher.share")}>
-            <Share2 className="size-5" />
-          </button>
-        </Tooltip>
+      {/* mb-6 leaves room for the tooltip bubble, which opens below the buttons, above the remove link */}
+      <div className="mb-6 flex items-center gap-1 print:hidden">
+        {hasImage && (
+          <Tooltip label={t("voucher.share")}>
+            <button type="button" onClick={share} className="icon-btn" aria-label={t("voucher.share")}>
+              <Share2 className="size-5" />
+            </button>
+          </Tooltip>
+        )}
         <Tooltip label={t("voucher.print")}>
           <button type="button" onClick={() => window.print()} className="icon-btn" aria-label={t("voucher.print")}>
             <Printer className="size-5" />
