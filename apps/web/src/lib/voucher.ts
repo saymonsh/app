@@ -1,5 +1,5 @@
 import type { RouteItem, Train } from "@/lib/api/types"
-import { dateKey, type NaiveTime } from "@/lib/time"
+import { dateKey, formatClock, isValidClock, isValidDateKey, naiveFromParts, type NaiveTime } from "@/lib/time"
 
 /** Jerusalem – Yitzhak Navon, the only station that requires an entry voucher */
 export const VOUCHER_STATION_ID = "680"
@@ -71,3 +71,43 @@ export const KNOWN_VOUCHER_ERRORS = ["INVALID_OTP", "OTP_NOT_FOUND", "MAX_PASSEN
 
 /** Groups of four, like the mobile app shows the confirmation code. */
 export const formatConfirmationCode = (code: string) => code.replace(/(\d{4})(?=\d)/g, "$1 ")
+
+/** What a voucher link carries: enough to show the pass on another device, which has nothing in its own storage. */
+export type SharedVoucher = Omit<StoredVoucher, "arrivalTime" | "createdAt">
+
+/** Path of the page that shows a voucher from a link. */
+export const VOUCHER_PAGE_PATH = "/voucher"
+
+/**
+ * The voucher goes after `#`, which browsers never send to a server.
+ * Short keys keep the link QR small enough to scan off a laptop screen.
+ */
+export const voucherToHash = (v: SharedVoucher) =>
+  new URLSearchParams({
+    c: v.confirmationCode,
+    t: String(v.trainNumber),
+    d: v.departureDate,
+    h: formatClock(v.departureTime),
+    f: v.fromStationId,
+    to: v.toStationId,
+    n: String(v.passengers),
+  }).toString()
+
+/** Reads a link's `#…` back; anything malformed is undefined rather than a half-filled pass. */
+export function voucherFromHash(hash: string): SharedVoucher | undefined {
+  const p = new URLSearchParams(hash.replace(/^#/, ""))
+  const [code, train, date, time, from, to, passengers] = ["c", "t", "d", "h", "f", "to", "n"].map((key) => p.get(key) ?? "")
+  // isValidDateKey alone lets 2026-13-45 through (it rolls over), so the date must also survive a round trip.
+  const realDate = isValidDateKey(date) && dateKey(naiveFromParts(date, "00:00")) === date
+  if (!/^\d{4,20}$/.test(code) || !/^\d{1,6}$/.test(train) || !realDate || !isValidClock(time)) return
+  if (!/^\d{1,6}$/.test(from) || !/^\d{1,6}$/.test(to) || !/^([1-9]|10)$/.test(passengers)) return
+  return {
+    confirmationCode: code,
+    trainNumber: Number(train),
+    departureDate: date,
+    departureTime: naiveFromParts(date, time),
+    fromStationId: from,
+    toStationId: to,
+    passengers: Number(passengers),
+  }
+}

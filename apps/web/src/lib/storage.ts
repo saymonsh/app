@@ -116,3 +116,28 @@ export const voucherPhone = {
   get: () => read<string>(VOUCHER_PHONE_KEY, ""),
   set: (phone: string) => write(VOUCHER_PHONE_KEY, phone),
 }
+
+/** A voucher opened from a link, kept for this tab only; the head script in __root.tsx puts it here. */
+export const SHARED_VOUCHER_KEY = "better-rail:shared-voucher"
+/**
+ * What the head script does on load, for a link opened in a tab already on the page (only `#…` changes, no reload).
+ * ponytail: PostHog may still log that one same-tab hash change before this runs; a new tab or reload never exposes it.
+ */
+export function adoptVoucherHash() {
+  if (location.hash.length < 2) return
+  const hash = location.hash.slice(1)
+  try {
+    sessionStorage.setItem(SHARED_VOUCHER_KEY, hash)
+  } catch {
+    ;(window as { __sharedVoucher?: string }).__sharedVoucher = hash
+  }
+  history.replaceState(history.state, "", location.pathname + location.search)
+}
+export const sharedVoucherHash = (): string => {
+  if (typeof window === "undefined") return ""
+  try {
+    return sessionStorage.getItem(SHARED_VOUCHER_KEY) ?? ""
+  } catch {
+    return (window as { __sharedVoucher?: string }).__sharedVoucher ?? ""
+  }
+}

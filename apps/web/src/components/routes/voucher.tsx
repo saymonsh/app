@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Ticket } from "lucide-react"
 import { QRCode } from "@ttsalpha/qrcode"
@@ -19,15 +19,18 @@ import {
   isVoucherBookable,
   KNOWN_VOUCHER_ERRORS,
   normalizeIsraeliMobile,
+  voucherToHash,
   voucherTrip,
+  VOUCHER_PAGE_PATH,
   VOUCHER_STATION_ID,
+  type SharedVoucher,
   type StoredVoucher,
 } from "@/lib/voucher"
 import { storedVouchers, voucherPhone } from "@/lib/storage"
 import { useStoredVouchers } from "@/hooks/use-stored"
 import { dateKey, formatClock, naiveNow } from "@/lib/time"
 import { trackEvent } from "@/lib/analytics"
-import { useLocale, useT, type TranslationKey } from "@/i18n"
+import { localePath, useLocale, useT, type TranslationKey } from "@/i18n"
 
 const CODE_LENGTH = 5
 const RESEND_COOLDOWN_SECONDS = 30
@@ -120,7 +123,7 @@ export function VoucherCard({ route }: { route: RouteItem }) {
         className="m-auto w-[min(92vw,420px)] rounded-2xl border border-line bg-surface p-0 text-text shadow-pop backdrop:bg-overlay"
       >
         {open && (
-          <div className="flex flex-col gap-4 p-5">
+          <div className="voucher-print flex flex-col gap-4 p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-[18px] font-bold">{title}</h3>
@@ -132,7 +135,7 @@ export function VoucherCard({ route }: { route: RouteItem }) {
                   })}
                 </p>
               </div>
-              <button type="button" className="btn-ghost px-3 py-1.5" onClick={() => dialog.current?.close()}>
+              <button type="button" className="btn-ghost px-3 py-1.5 print:hidden" onClick={() => dialog.current?.close()}>
                 {t("voucher.close")}
               </button>
             </div>
@@ -417,30 +420,118 @@ function VoucherTicket({ voucher, onRemoved }: { voucher: StoredVoucher; onRemov
   }
 
   return (
+    <VoucherPass voucher={voucher} canSendToPhone>
+      <button type="button" className="btn-ghost px-2 py-1 text-[13px] print:hidden" onClick={remove}>
+        {t("voucher.removeCancelled")}
+      </button>
+    </VoucherPass>
+  )
+}
+
+export const voucherTitleKey = (voucher: Pick<SharedVoucher, "fromStationId">): TranslationKey =>
+  voucher.fromStationId === VOUCHER_STATION_ID ? "voucher.titleFrom" : "voucher.titleTo"
+
+/**
+ * The pass: QR, code and passengers, with share, send-to-phone and print.
+ * Israel Rail's SMS has only the code and no QR, so these are how the QR reaches the phone people travel with.
+ */
+export function VoucherPass({
+  voucher,
+  canSendToPhone,
+  children,
+}: {
+  voucher: SharedVoucher
+  /** Off on the page a link opens: that page already is the phone. */
+  canSendToPhone?: boolean
+  children?: ReactNode
+}) {
+  const t = useT()
+  const locale = useLocale()
+  const [toPhone, setToPhone] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const link = `${location.origin}${localePath(locale, VOUCHER_PAGE_PATH)}#${voucherToHash(voucher)}`
+  const passengers = voucher.passengers === 1 ? t("voucher.forOne") : t("voucher.forMany", { count: voucher.passengers })
+
+  const share = async () => {
+    const text = t("voucher.shareText", {
+      title: t(voucherTitleKey(voucher)),
+      trainNumber: voucher.trainNumber,
+      date: voucher.departureDate.split("-").reverse().join("."),
+      departure: formatClock(voucher.departureTime),
+      passengers,
+      code: formatConfirmationCode(voucher.confirmationCode),
+    })
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: t(voucherTitleKey(voucher)), text, url: link })
+        trackEvent("voucher_shared")
+        return
+      } catch (error) {
+        // Closing the share sheet is a choice, not a failure; anything else falls back to copying.
+        if (error instanceof DOMException && error.name === "AbortError") return
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(`${text}
+${link}`)
+      setCopied(true)
+      trackEvent("voucher_link_copied")
+    } catch {
+      window.prompt(t("voucher.copyManually"), link)
+    }
+  }
+
+  return (
     <div className="flex flex-col items-center gap-3 text-center">
       {/* Same library and settings as the app's voucher screen; white in dark mode too, so scanners keep the contrast */}
       <div className="rounded-xl bg-white p-3">
         <QRCode
-          value={voucher.confirmationCode}
+          value={toPhone ? link : voucher.confirmationCode}
           size={180}
           margin={0}
           qr={{ errorCorrectionLevel: "M" }}
           backgroundColor="white"
           dotColor="black"
+          ariaLabel={t(toPhone ? "voucher.scanToOpen" : "voucher.confirmationCode")}
           aria-hidden
         />
       </div>
-      <p className="text-[13px] text-muted">{t("voucher.confirmationCode")}</p>
-      <p dir="ltr" className="select-all text-[30px] font-bold tracking-wider tabular-nums">
-        {formatConfirmationCode(voucher.confirmationCode)}
-      </p>
-      <p className="text-[15px] font-semibold">
-        {voucher.passengers === 1 ? t("voucher.forOne") : t("voucher.forMany", { count: voucher.passengers })}
-      </p>
-      <p className="text-[13px] text-muted">{t("voucher.cancelHint")}</p>
-      <button type="button" className="btn-ghost px-2 py-1 text-[13px]" onClick={remove}>
-        {t("voucher.removeCancelled")}
-      </button>
+      {toPhone ? (
+        <>
+          <p className="max-w-[260px] text-[15px] font-semibold">{t("voucher.scanToOpen")}</p>
+          <button type="button" className="btn-secondary" onClick={() => setToPhone(false)}>
+            {t("voucher.backToVoucher")}
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="text-[13px] text-muted">{t("voucher.confirmationCode")}</p>
+          <p dir="ltr" className="select-all text-[30px] font-bold tracking-wider tabular-nums">
+            {formatConfirmationCode(voucher.confirmationCode)}
+          </p>
+          <p className="text-[15px] font-semibold">{passengers}</p>
+          <p className="text-[13px] text-muted">{t("voucher.cancelHint")}</p>
+          <div className="flex flex-wrap justify-center gap-2 print:hidden">
+            <button type="button" className="btn-secondary" onClick={share}>
+              {t("voucher.share")}
+            </button>
+            {canSendToPhone && (
+              <button type="button" className="btn-secondary" onClick={() => setToPhone(true)}>
+                {t("voucher.openOnPhone")}
+              </button>
+            )}
+            <button type="button" className="btn-secondary" onClick={() => window.print()}>
+              {t("voucher.print")}
+            </button>
+          </div>
+          {copied && (
+            <p role="status" className="text-[13px] text-muted">
+              {t("voucher.copied")}
+            </p>
+          )}
+          {children}
+        </>
+      )}
     </div>
   )
 }

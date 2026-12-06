@@ -535,3 +535,28 @@ html:active-view-transition-type(page)::view-transition-new(root) {
 [dir="rtl"] .animate-slide-in-end {
   --slide-from: -24px;
 }
+
+/* Printing a voucher (dialog or link page) prints only the pass, black on white, so it scans and can be saved as PDF. */
+@media print {
+  html:has(.voucher-print),
+  body:has(.voucher-print) {
+    background: #fff;
+  }
+  body:has(.voucher-print) * {
+    visibility: hidden;
+  }
+  body:has(.voucher-print) .voucher-print,
+  body:has(.voucher-print) .voucher-print * {
+    visibility: visible;
+    color: #000;
+  }
+  body:has(.voucher-print) .voucher-print {
+    position: fixed;
+    inset: 0 0 auto;
+    margin: 0 auto;
+    background: #fff;
+  }
+  dialog:has(.voucher-print)::backdrop {
+    background: none;
+  }
+}
