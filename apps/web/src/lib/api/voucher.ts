@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start"
-import { getCookie, setCookie } from "@tanstack/react-start/server"
+import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server"
 import { getStationById } from "@/data/stations"
 import { isValidDateKey } from "@/lib/time"
 import { normalizeIsraeliMobile, VOUCHER_STATION_ID } from "@/lib/voucher"
@@ -74,7 +74,11 @@ function unwrap<T>(body: Envelope<T> | null): VoucherResult<T> {
   return { ok: false, reason: "server", message: body?.result?.errorMessage ?? body?.errorMessages?.[0] ?? undefined }
 }
 
-const fail = (call: { ok: false; reason: VoucherFailure["reason"] }): VoucherResult<never> => ({ ok: false, reason: call.reason })
+/** A failed call as a result; an expired sign-in also drops our copy of it, since only a new code helps then. */
+function fail(call: { ok: false; reason: VoucherFailure["reason"] }): VoucherResult<never> {
+  if (call.reason === "expired") deleteCookie(AUTH_COOKIE, { path: "/" })
+  return { ok: false, reason: call.reason }
+}
 
 function phoneOf(input: unknown) {
   const phone = normalizeIsraeliMobile(String(input ?? ""))

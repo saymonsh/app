@@ -227,6 +227,8 @@ function CodeStep({ phone, onVerified, onChangeNumber }: { phone: string; onVeri
   const [resendIn, setResendIn] = useState(RESEND_COOLDOWN_SECONDS)
   // A fast second submit would verify a spent code, which fails
   const verifying = useRef(false)
+  // The button only disables after a render, and each extra click would text another code
+  const resending = useRef(false)
 
   useEffect(() => {
     if (resendIn <= 0) return
@@ -251,10 +253,13 @@ function CodeStep({ phone, onVerified, onChangeNumber }: { phone: string; onVeri
   }
 
   const resend = async () => {
+    if (resending.current) return
+    resending.current = true
     setError(null)
     setNotice(null)
     setResendIn(RESEND_COOLDOWN_SECONDS)
     const result = await call(() => sendVoucherCode({ data: { phone, locale } }))
+    resending.current = false
     if (!result.ok) {
       setResendIn(0)
       return setError(failureText(t, result))
