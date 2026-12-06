@@ -5,10 +5,13 @@ import {
   recentTrayPreference,
   appBannerDismissed,
   routePlan,
+  storedVouchers,
   subscribeToStorage,
   type StoredRoute,
   type StoredRoutePlan,
 } from "@/lib/storage"
+import type { StoredVoucher } from "@/lib/voucher"
+import { naiveNow } from "@/lib/time"
 
 const EMPTY: StoredRoute[] = []
 let recentCache: { raw: string; value: StoredRoute[] } | null = null
@@ -58,5 +61,22 @@ export function useStoredRoutePlan(): StoredRoutePlan {
       return planCache.value
     },
     () => EMPTY_PLAN,
+  )
+}
+
+const NO_VOUCHERS: StoredVoucher[] = []
+let vouchersCache: { raw: string; value: StoredVoucher[] } | null = null
+
+/** Vouchers booked in this browser that are still worth showing; none during SSR and until hydration. */
+export function useStoredVouchers(): StoredVoucher[] {
+  return useSyncExternalStore(
+    subscribeToStorage,
+    () => {
+      const next = storedVouchers.get(naiveNow())
+      const raw = JSON.stringify(next)
+      if (!vouchersCache || vouchersCache.raw !== raw) vouchersCache = { raw, value: next }
+      return vouchersCache.value
+    },
+    () => NO_VOUCHERS,
   )
 }

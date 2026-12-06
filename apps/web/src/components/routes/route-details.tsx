@@ -20,6 +20,7 @@ import { useLocale, useT } from "@/i18n"
 import { cn } from "@/lib/cn"
 import { CancelledBadge, DelayBadge, useChangesText } from "./route-badges"
 import { RouteActions } from "./route-actions"
+import { VoucherCard } from "./voucher"
 import { Tooltip } from "../tooltip"
 
 const SAFE_CHANGE_MINUTES = 3
@@ -115,6 +116,8 @@ export function RouteDetails({
             <Callout icon="🕰" tone="warning" title={t("details.longRoute")} text={t("details.longRouteText")} />
           )
         )}
+
+        <VoucherCard route={route} />
 
         {route.trains.map((train, index) => (
           <TrainSegment

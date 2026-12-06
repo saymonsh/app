@@ -1,3 +1,5 @@
+import type { StoredVoucher } from "./voucher"
+
 // Per-browser preferences in localStorage. Every access is try/catch-wrapped: storage may be unavailable (private mode, SSR).
 const RECENT_KEY = "better-rail:recent-routes"
 const SLOW_TRAINS_KEY = "better-rail:hide-slow-trains"
@@ -93,4 +95,24 @@ export interface StoredRoutePlan {
 export const routePlan = {
   get: () => read<StoredRoutePlan>(ROUTE_PLAN_KEY, {}),
   set: (plan: StoredRoutePlan) => write(ROUTE_PLAN_KEY, plan),
+}
+
+const VOUCHERS_KEY = "better-rail:vouchers"
+const VOUCHER_PHONE_KEY = "better-rail:voucher-phone"
+// Kept a day past arrival, in case the rider is asked for it after the trip (as in the mobile app)
+const KEEP_VOUCHER_AFTER_ARRIVAL_MS = 24 * 60 * 60 * 1000
+
+/** Jerusalem vouchers booked in this browser. Israel Rail also texts each one, with the link to cancel it. */
+export const storedVouchers = {
+  get: (now: number) =>
+    read<StoredVoucher[]>(VOUCHERS_KEY, []).filter((v) => v.arrivalTime > now - KEEP_VOUCHER_AFTER_ARRIVAL_MS),
+  add: (voucher: StoredVoucher, now: number) => write(VOUCHERS_KEY, [...storedVouchers.get(now), voucher]),
+  remove: (code: string, now: number) =>
+    write(VOUCHERS_KEY, storedVouchers.get(now).filter((v) => v.confirmationCode !== code)),
+}
+
+/** The last number a voucher was booked with, prefilled next time. */
+export const voucherPhone = {
+  get: () => read<string>(VOUCHER_PHONE_KEY, ""),
+  set: (phone: string) => write(VOUCHER_PHONE_KEY, phone),
 }
