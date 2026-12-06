@@ -2,6 +2,7 @@ import { ScheduleType } from "./gtfs-route-api"
 import { RailApiGetRoutesResult } from "../types/rail-response"
 import { config } from "../config"
 import { egressFetch } from "../utils/egress"
+import { cachedTimetable } from "./rail-cache"
 
 /**
  * The Israel Railways API — the data source the server used before the GTFS
@@ -160,7 +161,7 @@ export const hourMinutes = (hour: string): number | undefined => {
 const pad = (value: number) => String(value).padStart(2, "0")
 
 /** The asked time in the shape of the rail API's travel times, or undefined for an hour that isn't `HH:mm`. */
-const askedTimestamp = ({ date, hour }: AskedTime) => {
+export const askedTimestamp = ({ date, hour }: Pick<AskedTime, "date" | "hour">) => {
   const minutes = hourMinutes(hour)
   return minutes === undefined ? undefined : `${date}T${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:00`
 }
@@ -202,13 +203,21 @@ export const withStartFromIndex = <T extends RailApiGetRoutesResult | undefined>
   return { ...result, result: { ...result.result, startFromIndex } }
 }
 
+export type RailSearchOptions = {
+  /** The deadlines of each rail API request. */
+  timing?: RailRequestTiming
+  /** Gives the search up early, for a caller that no longer needs the answer. */
+  signal?: AbortSignal
+  /** Answer from our own cache when it is fresh enough (requests/rail-cache.ts). Not for ride lookups, which need the delay. */
+  cached?: boolean
+}
+
 /** A timetable search, in the API's own request shape. */
 export const searchTimetableOnRailApi = async (
   search: RailTimetableSearch,
-  timing: RailRequestTiming = {},
-  signal?: AbortSignal,
+  { timing = {}, signal, cached = false }: RailSearchOptions = {},
 ): Promise<RailApiGetRoutesResult> => {
-  const ask = async (hour: string) => {
+  const fetchAt = async (hour: string) => {
     const response = await railApiFetch("/rjpa/api/v1/timetable/searchTrainForMobile", {
       method: "POST",
       retries: 2,
@@ -221,8 +230,10 @@ export const searchTimetableOnRailApi = async (
       throw new Error(`Israel Railways API responded with ${response.status}`)
     }
 
-    return (await response.json()) as RailApiGetRoutesResult
+    return { status: 200, body: await response.json() }
   }
+  const ask = async (hour: string) =>
+    (cached ? await cachedTimetable(search, hour, () => fetchAt(hour)) : await fetchAt(hour)).body as RailApiGetRoutesResult
 
   let result = await ask(cacheFriendlyHour(search.hour))
   if (asksAfterTheLastTrain(result, search)) result = await ask(search.hour)

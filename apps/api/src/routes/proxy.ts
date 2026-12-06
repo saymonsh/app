@@ -8,6 +8,7 @@ import {
   railApiFetch,
   withStartFromIndex,
 } from "../requests/rail-api"
+import { cachedTimetable } from "../requests/rail-cache"
 import { paateModiinChanges } from "../requests/rail-shortcuts"
 import { searchViaOnRailApi } from "../requests/rail-via"
 import { RailApiGetRoutesResult } from "../types/rail-response"
@@ -93,9 +94,9 @@ export const proxySearchTrainRequest = async (req: ProxyRequest): Promise<Reply>
       scheduleType: scheduleType === "1" ? "ByDeparture" : "ByArrival",
       languageId: languageId as string,
     }
-    const shortcuts = paateModiinChanges(search)
+    const shortcuts = paateModiinChanges(search, { cached: true })
 
-    const ask = async (hour: string) => {
+    const fetchAt = async (hour: string) => {
       const response = await railApiFetch("/rjpa/api/v1/timetable/searchTrainForMobile", {
         method: "POST",
         retries: 1,
@@ -119,6 +120,7 @@ export const proxySearchTrainRequest = async (req: ProxyRequest): Promise<Reply>
       })
       return upstreamReply(response, req.path)
     }
+    const ask = (hour: string) => cachedTimetable(search, hour, () => fetchAt(hour), { systemType })
 
     const reply = await atCacheFriendlyHour(search, ask).catch((error) => {
       shortcuts.cancel()
@@ -177,12 +179,19 @@ const toTimetableSearch = (body: any): RailTimetableSearch => ({
 /** A timetable search proxied upstream, with the changes the rail API misses added (requests/rail-shortcuts.ts). */
 export const proxyTimetableSearch = async (req: ProxyRequest): Promise<Reply> => {
   const search = toTimetableSearch(req.body)
-  const shortcuts = paateModiinChanges(search)
+  const shortcuts = paateModiinChanges(search, { cached: true })
+  const systemType = (req.body as { systemType?: unknown } | undefined)?.systemType
   const ask = (hour: string) =>
-    railProxy(hour === search.hour ? req : { ...req, body: { ...(req.body as object), hour } }, {
-      retries: 1,
-      timing: INTERACTIVE_SEARCH_TIMING,
-    })
+    cachedTimetable(
+      search,
+      hour,
+      () =>
+        railProxy(hour === search.hour ? req : { ...req, body: { ...(req.body as object), hour } }, {
+          retries: 1,
+          timing: INTERACTIVE_SEARCH_TIMING,
+        }),
+      { systemType: systemType === undefined ? undefined : String(systemType) },
+    )
   // railProxy answers failures itself, so this never throws.
   const reply = await atCacheFriendlyHour(search, ask)
   if (reply.status !== 200) {
@@ -204,7 +213,10 @@ export const toViaSearch = (body: any): ViaSearch | undefined => {
 
 export const proxyViaSearch = async ({ search, viaStation }: ViaSearch): Promise<Reply> => {
   try {
-    return { status: 200, body: await searchViaOnRailApi(search, viaStation, { timing: INTERACTIVE_SEARCH_TIMING }) }
+    return {
+      status: 200,
+      body: await searchViaOnRailApi(search, viaStation, { timing: INTERACTIVE_SEARCH_TIMING, cached: true }),
+    }
   } catch (error: any) {
     return failed(error, "via search")
   }
