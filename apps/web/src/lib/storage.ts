@@ -121,7 +121,7 @@ export const voucherPhone = {
 export const SHARED_VOUCHER_KEY = "better-rail:shared-voucher"
 /**
  * What the head script does on load, for a link opened in a tab already on the page (only `#…` changes, no reload).
- * ponytail: PostHog may still log that one same-tab hash change before this runs; a new tab or reload never exposes it.
+ * PostHog may see that hash change before this runs; its `before_send` (STRIP_VOUCHER_HASH) drops the hash anyway.
  */
 export function adoptVoucherHash() {
   if (location.hash.length < 2) return

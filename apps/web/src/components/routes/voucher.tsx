@@ -450,9 +450,15 @@ export function VoucherPass({
   const [toPhone, setToPhone] = useState(false)
   const [copied, setCopied] = useState(false)
   const link = `${location.origin}${localePath(locale, VOUCHER_PAGE_PATH)}#${voucherToHash(voucher)}`
+  useEffect(() => {
+    if (!copied) return
+    const id = setTimeout(() => setCopied(false), 4000)
+    return () => clearTimeout(id)
+  }, [copied])
   const passengers = voucher.passengers === 1 ? t("voucher.forOne") : t("voucher.forMany", { count: voucher.passengers })
 
   const share = async () => {
+    setCopied(false)
     const text = t("voucher.shareText", {
       title: t(voucherTitleKey(voucher)),
       trainNumber: voucher.trainNumber,
@@ -487,7 +493,8 @@ ${link}`)
       <div className="rounded-xl bg-white p-3">
         <QRCode
           value={toPhone ? link : voucher.confirmationCode}
-          size={180}
+          // The link holds ~4x the modules of the bare code, so it gets more room to stay scannable.
+          size={toPhone ? 240 : 180}
           margin={0}
           qr={{ errorCorrectionLevel: "M" }}
           backgroundColor="white"
@@ -525,7 +532,7 @@ ${link}`)
             </button>
           </div>
           {copied && (
-            <p role="status" className="text-[13px] text-muted">
+            <p role="status" className="text-[13px] text-muted print:hidden">
               {t("voucher.copied")}
             </p>
           )}

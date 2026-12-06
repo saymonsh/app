@@ -541,6 +541,8 @@ html:active-view-transition-type(page)::view-transition-new(root) {
   html:has(.voucher-print),
   body:has(.voucher-print) {
     background: #fff;
+    /* Dark mode would otherwise paint the page margins dark when "background graphics" is on. */
+    color-scheme: light;
   }
   body:has(.voucher-print) * {
     visibility: hidden;
