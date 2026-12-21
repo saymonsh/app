@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { RouteItem, Train } from "@/lib/api/types"
 import { naiveFromParts } from "@/lib/time"
-import { rideProgress, sameTrip } from "./ride"
+import { rideProgress, sameTrip, stopKey } from "./ride"
 
 const at = (time: string) => naiveFromParts("2026-12-21", time)
 const train = (
@@ -125,10 +125,14 @@ describe("rideProgress", () => {
       ({ trains: [train(1, "3700", "8600", "10:00", "10:20", delay, [["4600", "10:06", "10:07"]])] }) as RouteItem
     const before = rideProgress(late(0), at("10:12"))
     expect(before.train.stop).toBe(1) // left HaShalom at 10:07
-    const after = rideProgress(late(6), at("10:12"), "1:4600") // now 6 late: HaShalom would be 10:12–10:13
+    const left = stopKey(before.stops[1])
+    const after = rideProgress(late(6), at("10:12"), left) // now 6 late: HaShalom would be 10:12–10:13
     expect(after.stops[1].state).toBe("passed")
     expect(after.status.kind).toBe("moving")
     expect(after.train).toEqual({ stop: 1, fraction: 0 })
+    // The same, when the train also got a new number.
+    const renumbered = { trains: [{ ...late(6).trains[0], trainNumber: 11 }] } as RouteItem
+    expect(rideProgress(renumbered, at("10:12"), left).stops[1].state).toBe("passed")
   })
   test("a stop cancelled before the one left does not move the rider on", () => {
     const route = (cancelled: boolean) =>
@@ -141,7 +145,7 @@ describe("rideProgress", () => {
         ],
       }) as RouteItem
     expect(rideProgress(route(false), at("10:14")).stops[2].state).toBe("passed") // left Arlozorov at 10:13
-    const after = rideProgress(route(true), at("10:14"), "1:4900")
+    const after = rideProgress(route(true), at("10:14"), stopKey(rideProgress(route(false), at("10:14")).stops[2]))
     expect(after.stops.map((s) => s.state)).toEqual(["passed", "passed", "next"])
     expect(after.status.kind).toBe("moving")
   })

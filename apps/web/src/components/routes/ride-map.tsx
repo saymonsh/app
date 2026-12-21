@@ -14,7 +14,7 @@ export default function RideMap({ ride }: { ride: Ride }) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<LeafletMap | null>(null)
   const train = useRef<CircleMarker | null>(null)
-  // A walk between stations is drawn straight, so the train number is part of what the line is built from.
+  // A walk between stations is drawn straight, so whether a stop is reached on foot is part of what the line is built from.
   const trip = ride.stops.map((s) => `${s.stationId}:${s.walk ? 1 : 0}`).join(",")
   const at = useRef<LatLon | undefined>(undefined)
   at.current = trainOnMap(ride)?.at

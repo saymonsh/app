@@ -52,8 +52,11 @@ export const sameTrip = (a: RouteItem, b: RouteItem) =>
       a.trains[0]?.originStationId === b.trains[0]?.originStationId &&
       a.trains.at(-1)?.destinationStationId === b.trains.at(-1)?.destinationStationId))
 
-/** Names a stop across refreshes; indexes move when a stop before it is cancelled. */
-export const stopKey = (s: Pick<RideStop, "stationId" | "trainNumber">) => `${s.trainNumber}:${s.stationId}`
+/**
+ * Names a stop across refreshes by its station and planned time: indexes move when a stop before it is cancelled, and
+ * a train can get a new number on the way.
+ */
+export const stopKey = (s: Pick<RideStop, "stationId" | "arrival" | "departure">) => `${s.stationId}@${s.arrival ?? s.departure}`
 
 /** Whole minutes left, rounded up: under a minute still reads "1", never "0". */
 const minutesBetween = (from: NaiveTime, to: NaiveTime) => Math.max(0, Math.ceil((to - from) / 60_000))
