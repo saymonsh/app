@@ -136,6 +136,7 @@ export const he = {
   "ride.moving": "בדרך ל{station}, עוד {minutes} דק׳",
   "ride.atStation": "בתחנת {station}, יוצאת בעוד {minutes} דק׳",
   "ride.change": "החלפה ב{station}: רכבת {number} יוצאת בעוד {minutes} דק׳",
+  "ride.missed": "בעקבות העיכוב, רכבת ההמשך ב{station} כבר יצאה. כדאי לבחור נסיעה אחרת",
   "ride.arrived": "הגעת ל{station}",
   "ride.passed": "עברנו",
   "ride.now": "עכשיו",

@@ -18,6 +18,8 @@ export interface RideStop {
   delay: number
   platform: number
   isChange: boolean
+  /** A change the delays leave no time for: the next train is expected to leave before this one gets in. */
+  missed: boolean
   state: StopState
   /** 0..1 along the trip, by expected time. */
   position: number
@@ -27,6 +29,7 @@ export type RideStatus =
   | { kind: "waiting"; minutes: number }
   | { kind: "atStation"; stop: number; minutes: number }
   | { kind: "moving"; stop: number; minutes: number }
+  | { kind: "missedChange"; stop: number }
   | { kind: "arrived" }
 
 export interface Ride {
@@ -53,19 +56,25 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
       delay: train.delay,
       platform: train.originPlatform,
       isChange: index > 0,
+      missed: false,
     }
     const previous = drafts[drafts.length - 1]
-    if (index > 0 && previous) {
-      // A change: arrive on the last train, leave on this one.
+    if (index > 0 && previous && previous.stationId === first.stationId) {
+      // A change at one station: arrive on the last train, leave on this one.
       Object.assign(previous, {
         departure: first.departure,
         expectedDeparture: first.expectedDeparture,
         platform: first.platform,
         delay: first.delay,
         isChange: true,
+        missed: (previous.expectedArrival ?? 0) > (first.expectedDeparture ?? 0),
         trainNumber: train.trainNumber,
       })
-    } else drafts.push(first)
+    } else {
+      // A change between two stations (walk over): both ends are marked.
+      if (previous) previous.isChange = true
+      drafts.push(first)
+    }
 
     for (const stop of train.stopStations) {
       if (stop.cancelled) continue
@@ -79,6 +88,7 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
         delay: train.delay,
         platform: stop.platform,
         isChange: false,
+        missed: false,
       })
     }
 
@@ -92,11 +102,13 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
       delay: train.delay,
       platform: train.destinationPlatform,
       isChange: false,
+      missed: false,
     })
   })
 
   const reach = (s: Draft) => (s.expectedArrival ?? s.expectedDeparture) as NaiveTime
-  const leave = (s: Draft) => (s.expectedDeparture ?? s.expectedArrival) as NaiveTime
+  // Leaving never comes before arriving: a missed change keeps the rider at the station.
+  const leave = (s: Draft) => Math.max(s.expectedDeparture ?? 0, s.expectedArrival ?? 0) as NaiveTime
   const start = leave(drafts[0])
   const end = reach(drafts[drafts.length - 1])
   const span = Math.max(end - start, 1)
@@ -107,7 +119,11 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
   const ahead = drafts.findIndex((s) => reach(s) > now)
 
   let status: RideStatus
-  if (now < start) status = { kind: "waiting", minutes: minutesBetween(now, start) }
+  const missed = drafts.findIndex((s) => s.missed && reach(s) <= now)
+  if (missed !== -1) {
+    status = { kind: "missedChange", stop: missed }
+    current = missed
+  } else if (now < start) status = { kind: "waiting", minutes: minutesBetween(now, start) }
   else if (ahead === -1 && current === -1) status = { kind: "arrived" }
   else if (current !== -1) status = { kind: "atStation", stop: current, minutes: minutesBetween(now, leave(drafts[current])) }
   else status = { kind: "moving", stop: ahead, minutes: minutesBetween(now, reach(drafts[ahead])) }
@@ -116,6 +132,7 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
   const stops = drafts.map((s, i): RideStop => {
     let state: StopState = "upcoming"
     if (i === current) state = "current"
+    else if (status.kind === "missedChange") state = i < status.stop ? "passed" : "upcoming"
     else if (status.kind === "arrived" || leave(s) <= now) state = "passed"
     else if (status.kind === "moving" && i === status.stop) state = "next"
     else if (status.kind === "atStation" && i === status.stop + 1) state = "next"

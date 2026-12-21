@@ -4,7 +4,7 @@ import { naiveFromParts } from "@/lib/time"
 import { rideProgress } from "./ride"
 
 const at = (time: string) => naiveFromParts("2026-12-21", time)
-const train = (number: number, from: string, to: string, dep: string, arr: string, delay: number, stops: Array<[string, string, string]> = []) =>
+const train = (number: number, from: string, to: string, dep: string, arr: string, delay: number, stops: Array<[string, string, string, boolean?]> = []) =>
   ({
     trainNumber: number,
     originStationId: from,
@@ -14,7 +14,7 @@ const train = (number: number, from: string, to: string, dep: string, arr: strin
     originPlatform: 1,
     destinationPlatform: 2,
     delay,
-    stopStations: stops.map(([stationId, a, d]) => ({ stationId, arrivalTime: at(a), departureTime: at(d), platform: 3, platformChanged: false, cancelled: false })),
+    stopStations: stops.map(([stationId, a, d, cancelled = false]) => ({ stationId, arrivalTime: at(a), departureTime: at(d), platform: 3, platformChanged: false, cancelled })),
   }) as unknown as Train
 
 // Savidor 10:00 → HaShalom 10:06 → Airport 10:20, change, Airport 10:26 → Navon 10:38. First train 2 minutes late.
@@ -30,6 +30,9 @@ describe("rideProgress", () => {
     expect(stops.map((s) => s.stationId)).toEqual(["3700", "4600", "8600", "680"])
     expect(stops[2].isChange).toBe(true)
     expect(stops[2].trainNumber).toBe(2)
+    // Each side keeps its own train's delay: in at 10:22 (2 late), out at 10:26 (on time).
+    expect([stops[2].expectedArrival, stops[2].expectedDeparture]).toEqual([at("10:22"), at("10:26")])
+    expect(stops[2].missed).toBe(false)
   })
   test("follows the train along the trip, delay included", () => {
     expect(rideProgress(route, at("09:55")).status).toEqual({ kind: "waiting", minutes: 7 })
@@ -45,5 +48,21 @@ describe("rideProgress", () => {
     expect(rideProgress(route, at("09:00")).progress).toBe(0)
     expect(rideProgress(route, at("10:20")).progress).toBeCloseTo(0.5)
     expect(rideProgress(route, at("11:00")).progress).toBe(1)
+  })
+  test("a change the delay makes impossible", () => {
+    // First train 6 late: in at 10:26, the next train leaves 10:24.
+    const late = { trains: [train(1, "3700", "8600", "10:00", "10:20", 6), train(2, "8600", "680", "10:24", "10:38", 0)] } as RouteItem
+    expect(rideProgress(late, at("10:10")).stops[1].missed).toBe(true)
+    expect(rideProgress(late, at("10:25")).status).toEqual({ kind: "moving", stop: 1, minutes: 1 })
+    expect(rideProgress(late, at("10:27")).status).toEqual({ kind: "missedChange", stop: 1 })
+    expect(rideProgress(late, at("10:27")).stops.map((s) => s.state[0]).join("")).toBe("pcu")
+  })
+  test("skips cancelled stops and keeps both ends of a walk-over change", () => {
+    const walk = {
+      trains: [train(1, "3700", "4600", "10:00", "10:06", 0, [["4900", "10:03", "10:04", true]]), train(2, "4900", "680", "10:15", "10:40", 0)],
+    } as RouteItem
+    const { stops } = rideProgress(walk, at("09:00"))
+    expect(stops.map((s) => s.stationId)).toEqual(["3700", "4600", "4900", "680"])
+    expect(stops.map((s) => s.isChange)).toEqual([false, true, true, false])
   })
 })

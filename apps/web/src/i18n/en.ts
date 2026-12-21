@@ -140,6 +140,7 @@ export const en: Record<TranslationKey, string> = {
   "ride.moving": "On the way to {station}, {minutes} min",
   "ride.atStation": "At {station}, leaves in {minutes} min",
   "ride.change": "Change at {station}: train {number} leaves in {minutes} min",
+  "ride.missed": "Because of the delay, the connecting train at {station} has already left. Pick another trip",
   "ride.arrived": "Arrived at {station}",
   "ride.passed": "Passed",
   "ride.now": "Now",

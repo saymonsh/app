@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { TrainFront, X } from "lucide-react"
 import type { RouteItem } from "@/lib/api/types"
 import { rideProgress, type RideStop } from "@/lib/ride"
-import { formatClock, naiveNow } from "@/lib/time"
+import { formatClock, naiveNow, type NaiveTime } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
 import { cn } from "@/lib/cn"
@@ -25,6 +25,7 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
 
   let headline: string
   if (status.kind === "waiting") headline = t("ride.waiting", { station: name(stops[0]), minutes: status.minutes })
+  else if (status.kind === "missedChange") headline = t("ride.missed", { station: name(stops[status.stop]) })
   else if (status.kind === "arrived") headline = t("ride.arrived", { station: name(last) })
   else if (status.kind === "moving") headline = t("ride.moving", { station: name(stops[status.stop]), minutes: status.minutes })
   else {
@@ -34,16 +35,24 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
       : t("ride.atStation", { station: name(stop), minutes: status.minutes })
   }
 
+  const missedAhead = status.kind !== "missedChange" && stops.find((s) => s.missed)
+  // Read out only when the stop changes, not every minute the countdown moves.
+  const focus = stops.find((s) => s.state === "current") ?? stops.find((s) => s.state === "next")
+  const liveText = status.kind === "missedChange" ? headline : focus ? `${t(focus.state === "current" ? "ride.now" : "ride.next")}: ${name(focus)}` : ""
+
   return (
     <section className="rounded-2xl border border-brand/40 bg-surface px-4 py-3" aria-label={t("ride.title")}>
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[17px] font-bold" aria-live="polite">
-          {headline}
-        </p>
+        <p className={cn("text-[17px] font-bold", status.kind === "missedChange" && "text-danger-text")}>{headline}</p>
+        <span className="sr-only" aria-live="polite">
+          {liveText}
+        </span>
         <button type="button" className="icon-btn shrink-0" onClick={onStop} aria-label={t("ride.stop")}>
           <X className="size-5" />
         </button>
       </div>
+
+      {missedAhead && <p className="mt-2 text-[14px] text-danger-text">{t("details.missedChange")}</p>}
 
       {/* Place axis: the stations along one line, spaced by time, with the train between them. */}
       <div className="relative mx-3 mb-7 mt-6 h-1 rounded-full bg-line" aria-hidden="true">
@@ -84,9 +93,6 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
 
 function StopRow({ stop, name, isLast }: { stop: RideStop; name: string; isLast: boolean }) {
   const t = useT()
-  const scheduled = stop.departure ?? stop.arrival
-  const expected = stop.expectedDeparture ?? stop.expectedArrival
-  const late = scheduled !== null && expected !== null && expected !== scheduled
   const label = { passed: t("ride.passed"), current: t("ride.now"), next: t("ride.next"), upcoming: null }[stop.state]
 
   return (
@@ -115,18 +121,37 @@ function StopRow({ stop, name, isLast }: { stop: RideStop; name: string; isLast:
       {label && (
         <span className={cn("badge text-[12px]", stop.state === "passed" ? "bg-line/60" : "bg-brand-soft text-brand-text")}>{label}</span>
       )}
-      <span className="tabular w-[4.5rem] shrink-0 text-end text-[14px]">
-        {late ? (
-          <>
-            <span className="text-danger-text" title={t("ride.expected", { time: formatClock(expected) })}>
-              {formatClock(expected)}
-            </span>{" "}
-            <s className="text-[12px] text-muted">{formatClock(scheduled)}</s>
-          </>
+      <span className="tabular shrink-0 text-[14px]">
+        {/* A change shows both ends: getting in on one train, leaving on the next. */}
+        {stop.isChange && stop.arrival !== null && stop.departure !== null ? (
+          <span className="flex flex-col items-start leading-tight">
+            <span>
+              <Clock scheduled={stop.arrival} expected={stop.expectedArrival} />
+            </span>
+            <span>
+              <Clock scheduled={stop.departure} expected={stop.expectedDeparture} danger={stop.missed} />
+            </span>
+          </span>
         ) : (
-          scheduled !== null && formatClock(scheduled)
+          <Clock scheduled={stop.departure ?? stop.arrival} expected={stop.expectedDeparture ?? stop.expectedArrival} />
         )}
       </span>
     </li>
+  )
+}
+
+/** Expected time, with the timetable time struck through beside it when they differ. */
+function Clock({ scheduled, expected, danger }: { scheduled: NaiveTime | null; expected: NaiveTime | null; danger?: boolean }) {
+  const t = useT()
+  if (scheduled === null) return null
+  if (expected === null || expected === scheduled)
+    return <span className={cn(danger && "text-danger-text")}>{formatClock(scheduled)}</span>
+  return (
+    <>
+      <span className="text-danger-text" title={t("ride.expected", { time: formatClock(expected) })}>
+        {formatClock(expected)}
+      </span>{" "}
+      <s className="text-[12px] text-muted">{formatClock(scheduled)}</s>
+    </>
   )
 }
