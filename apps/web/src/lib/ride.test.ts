@@ -56,6 +56,7 @@ describe("rideProgress", () => {
     expect(rideProgress(late, at("10:25")).status).toEqual({ kind: "moving", stop: 1, minutes: 1 })
     expect(rideProgress(late, at("10:27")).status).toEqual({ kind: "missedChange", stop: 1 })
     expect(rideProgress(late, at("10:27")).stops.map((s) => s.state[0]).join("")).toBe("pcu")
+    expect(rideProgress(late, at("10:35")).progress).toBe(rideProgress(late, at("10:35")).stops[1].position)
   })
   test("skips cancelled stops and keeps both ends of a walk-over change", () => {
     const walk = {

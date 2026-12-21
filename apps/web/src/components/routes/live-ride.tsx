@@ -126,9 +126,11 @@ function StopRow({ stop, name, isLast }: { stop: RideStop; name: string; isLast:
         {stop.isChange && stop.arrival !== null && stop.departure !== null ? (
           <span className="flex flex-col items-start leading-tight">
             <span>
+              <span className="sr-only">{t("routes.arrival")} </span>
               <Clock scheduled={stop.arrival} expected={stop.expectedArrival} />
             </span>
             <span>
+              <span className="sr-only">{t("routes.departure")} </span>
               <Clock scheduled={stop.departure} expected={stop.expectedDeparture} danger={stop.missed} />
             </span>
           </span>

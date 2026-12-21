@@ -139,5 +139,7 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
     return { ...s, state, position: along(reach(s)) }
   })
 
-  return { stops, status, progress: along(now) }
+  // Stuck at a missed change: the rider stays there, whatever the clock says.
+  const progress = status.kind === "missedChange" ? stops[status.stop].position : along(now)
+  return { stops, status, progress }
 }
