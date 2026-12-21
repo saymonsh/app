@@ -1,0 +1,44 @@
+import { describe, expect, test } from "bun:test"
+import type { RouteItem, Train } from "@/lib/api/types"
+import { naiveFromParts } from "@/lib/time"
+import { legPath, meters, pointAlong, stationPoint, trainOnMap } from "./rail-path"
+import { rideProgress } from "./ride"
+import tracks from "./rail-tracks.json"
+
+const length = (line: [number, number][]) => line.slice(1).reduce((m, p, i) => m + meters(line[i]!, p), 0)
+const at = (time: string) => naiveFromParts("2026-12-21", time)
+
+describe("rail-path", () => {
+  test("every station has a neighbour on the track", () => {
+    const linked = new Set(tracks.segments.flatMap((s) => [s.a, s.b]))
+    expect(Object.keys(tracks.stations).filter((id) => !linked.has(id))).toEqual([])
+  })
+  test("Yitzhak Navon to the airport goes along the track, not straight", () => {
+    const line = legPath("680", "8600")!
+    expect(line[0]).toEqual(stationPoint("680")!)
+    expect(line.at(-1)).toEqual(stationPoint("8600")!)
+    const straight = meters(stationPoint("680")!, stationPoint("8600")!)
+    expect(length(line)).toBeGreaterThan(straight * 1.02)
+    expect(length(line)).toBeLessThan(straight * 1.3)
+  })
+  test("a long leg passes through the stations on the way", () => {
+    const line = legPath("3700", "8600")! // Savidor to the airport, via HaShalom
+    expect(line).toContainEqual(stationPoint("4600")!)
+  })
+  test("pointAlong goes by distance", () => {
+    expect(pointAlong([[0, 0], [0, 1], [0, 3]], 0.5)).toEqual([0, 1.5])
+    expect(pointAlong([[0, 0], [0, 1]], 2)).toEqual([0, 1])
+  })
+  test("the train is at the station, then on the track between stations", () => {
+    const train = (n: number, from: string, to: string, dep: string, arr: string) =>
+      ({ trainNumber: n, originStationId: from, destinationStationId: to, departureTime: at(dep), arrivalTime: at(arr), originPlatform: 1, destinationPlatform: 2, delay: 0, stopStations: [] }) as unknown as Train
+    const route = { trains: [train(1, "8600", "680", "10:00", "10:20")] } as RouteItem
+    expect(trainOnMap(rideProgress(route, at("09:50")))!.at).toEqual(stationPoint("8600")!)
+    const half = trainOnMap(rideProgress(route, at("10:10")))!
+    expect(half.track.length).toBeGreaterThan(2)
+    const toStart = length(legPath("8600", "680")!)
+    const done = meters(stationPoint("8600")!, half.at)
+    expect(done).toBeLessThan(toStart / 2) // on the curved track, half the way is less than half as the crow flies
+    expect(trainOnMap(rideProgress(route, at("10:30")))!.at).toEqual(stationPoint("680")!)
+  })
+})

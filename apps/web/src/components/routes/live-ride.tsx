@@ -6,6 +6,7 @@ import { formatClock, naiveNow, type NaiveTime } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
 import { cn } from "@/lib/cn"
+import { RideMap } from "./ride-map"
 
 const TICK_MS = 15_000
 
@@ -19,7 +20,8 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
     return () => clearInterval(id)
   }, [])
 
-  const { stops, status, train } = rideProgress(route, now)
+  const ride = rideProgress(route, now)
+  const { stops, status, train } = ride
   const name = (stop: RideStop) => stationNameById(stop.stationId, locale)
   const last = stops[stops.length - 1]
 
@@ -65,6 +67,8 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
           />
         ))}
       </ol>
+
+      <RideMap ride={ride} />
 
       <p className="mt-2 text-[12px] text-muted">{t("ride.estimate")}</p>
     </section>
