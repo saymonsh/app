@@ -1,0 +1,49 @@
+import { describe, expect, test } from "bun:test"
+import type { RouteItem, Train } from "@/lib/api/types"
+import { naiveFromParts } from "@/lib/time"
+import { rideProgress } from "./ride"
+
+const at = (time: string) => naiveFromParts("2026-12-21", time)
+const train = (number: number, from: string, to: string, dep: string, arr: string, delay: number, stops: Array<[string, string, string]> = []) =>
+  ({
+    trainNumber: number,
+    originStationId: from,
+    destinationStationId: to,
+    departureTime: at(dep),
+    arrivalTime: at(arr),
+    originPlatform: 1,
+    destinationPlatform: 2,
+    delay,
+    stopStations: stops.map(([stationId, a, d]) => ({ stationId, arrivalTime: at(a), departureTime: at(d), platform: 3, platformChanged: false, cancelled: false })),
+  }) as unknown as Train
+
+// Savidor 10:00 → HaShalom 10:06 → Airport 10:20, change, Airport 10:26 → Navon 10:38. First train 2 minutes late.
+const route = {
+  trains: [train(1, "3700", "8600", "10:00", "10:20", 2, [["4600", "10:06", "10:07"]]), train(2, "8600", "680", "10:26", "10:38", 0)],
+} as RouteItem
+
+const states = (time: string) => rideProgress(route, at(time)).stops.map((s) => s.state[0]).join("")
+
+describe("rideProgress", () => {
+  test("joins the change into one stop", () => {
+    const { stops } = rideProgress(route, at("09:00"))
+    expect(stops.map((s) => s.stationId)).toEqual(["3700", "4600", "8600", "680"])
+    expect(stops[2].isChange).toBe(true)
+    expect(stops[2].trainNumber).toBe(2)
+  })
+  test("follows the train along the trip, delay included", () => {
+    expect(rideProgress(route, at("09:55")).status).toEqual({ kind: "waiting", minutes: 7 })
+    expect(states("10:05")).toBe("pnuu") // left Savidor at 10:02, HaShalom next (10:08)
+    expect(rideProgress(route, at("10:05")).status).toEqual({ kind: "moving", stop: 1, minutes: 3 })
+    expect(states("10:08")).toBe("pcnu") // at HaShalom 10:08–10:09
+    expect(states("10:24")).toBe("ppcn") // change at the airport, 10:22–10:26
+    expect(rideProgress(route, at("10:24")).status).toEqual({ kind: "atStation", stop: 2, minutes: 2 })
+    expect(rideProgress(route, at("10:40")).status).toEqual({ kind: "arrived" })
+    expect(states("10:40")).toBe("pppp")
+  })
+  test("progress runs from 0 to 1", () => {
+    expect(rideProgress(route, at("09:00")).progress).toBe(0)
+    expect(rideProgress(route, at("10:20")).progress).toBeCloseTo(0.5)
+    expect(rideProgress(route, at("11:00")).progress).toBe(1)
+  })
+})

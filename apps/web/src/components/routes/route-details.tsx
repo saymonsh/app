@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn"
 import { CancelledBadge, DelayBadge, useChangesText } from "./route-badges"
 import { RouteActions } from "./route-actions"
 import { VoucherCard } from "./voucher"
+import { LiveRide } from "./live-ride"
 import { Tooltip } from "../tooltip"
 
 const SAFE_CHANGE_MINUTES = 3
@@ -42,6 +43,7 @@ export function RouteDetails({
   const locale = useLocale()
   const changesText = useChangesText()
   const [showFullRoute, setShowFullRoute] = useState(false)
+  const [riding, setRiding] = useState(false)
   const Arrow = locale === "he" ? ArrowLeft : ArrowRight
   const changes = route.trains.length - 1
   const delay = Math.max(route.delay, route.arrivalDelay)
@@ -114,6 +116,17 @@ export function RouteDetails({
         ) : (
           route.isMuchLonger && (
             <Callout icon="🕰" tone="warning" title={t("details.longRoute")} text={t("details.longRouteText")} />
+          )
+        )}
+
+        {riding ? (
+          <LiveRide route={route} onStop={() => setRiding(false)} />
+        ) : (
+          !route.isCancelled && (
+            <button type="button" className="btn-primary self-start" onClick={() => setRiding(true)}>
+              <TrainFront className="size-5" aria-hidden="true" />
+              {t("ride.start")}
+            </button>
           )
         )}
 
