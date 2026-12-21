@@ -36,9 +36,10 @@ describe("rail-path", () => {
     expect(trainOnMap(rideProgress(route, at("09:50")))!.at).toEqual(stationPoint("8600")!)
     const half = trainOnMap(rideProgress(route, at("10:10")))!
     expect(half.track.length).toBeGreaterThan(2)
-    const toStart = length(legPath("8600", "680")!)
-    const done = meters(stationPoint("8600")!, half.at)
-    expect(done).toBeLessThan(toStart / 2) // on the curved track, half the way is less than half as the crow flies
+    // 10:10 is half the leg's time, so the train is half the track's length from the airport, measured along the track.
+    const upTo = half.track.findIndex((_, i) => i > 0 && length(half.track.slice(0, i + 1)) >= length(half.track) / 2)
+    const walked = length([...half.track.slice(0, upTo), half.at])
+    expect(Math.abs(walked - length(half.track) / 2)).toBeLessThan(1)
     expect(trainOnMap(rideProgress(route, at("10:30")))!.at).toEqual(stationPoint("680")!)
   })
 })

@@ -4,6 +4,7 @@
 // <overpass.json> is the answer of overpass-api.de to:
 //   [out:json][timeout:180];way["railway"="rail"](29.4,34.2,33.4,35.9);out geom;
 // (A box, not the IL area: the line to Yitzhak Navon crosses the Green Line, and the area query drops ~260 m of it.)
+// The committed rail-tracks.json was built from that box query, downloaded 2026-12-21 (OSM base 18:15Z, 2279 ways).
 // Station positions come from apps/api/src/data/rail-stations-geo.json (packages/stations has 3 wrong ones).
 // Track data © OpenStreetMap contributors, ODbL.
 import { readFileSync, writeFileSync } from "node:fs"
