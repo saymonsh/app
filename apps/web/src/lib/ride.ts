@@ -1,5 +1,5 @@
 import type { RouteItem } from "@/lib/api/types"
-import { addMinutes, minutesBetween, type NaiveTime } from "@/lib/time"
+import { addMinutes, isSameDay, type NaiveTime } from "@/lib/time"
 
 // Where a rider is on a trip, worked out from the timetable and the live delay (refreshed with the search results).
 // ponytail: the position between two stations is interpolated by time, not measured; the web has no GPS feed of its own.
@@ -39,7 +39,25 @@ export interface Ride {
 
 type Draft = Omit<RideStop, "state">
 
-export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
+/**
+ * The same trip in a newer search result: the same train numbers (its id) on the same day, or — when a train number
+ * changes — the same planned start between the same stations. Ids repeat every day, so the day always counts.
+ */
+export const sameTrip = (a: RouteItem, b: RouteItem) =>
+  isSameDay(a.departureTime, b.departureTime) &&
+  (a.id === b.id ||
+    (a.departureTime === b.departureTime &&
+      a.trains[0]?.originStationId === b.trains[0]?.originStationId &&
+      a.trains.at(-1)?.destinationStationId === b.trains.at(-1)?.destinationStationId))
+
+/** Whole minutes left, rounded up: under a minute still reads "1", never "0". */
+const minutesBetween = (from: NaiveTime, to: NaiveTime) => Math.max(0, Math.ceil((to - from) / 60_000))
+
+/**
+ * `left`: the last stop the rider has already been seen leaving (kept by the caller between refreshes). A delay that
+ * grows afterwards moves the times of the stops ahead, but does not take the train back past that stop.
+ */
+export function rideProgress(route: RouteItem, now: NaiveTime, left = -1): Ride {
   const drafts: Draft[] = []
   const shift = (time: NaiveTime | null, delay: number) => (time === null ? null : addMinutes(time, delay))
 
@@ -70,11 +88,16 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
       })
     } else {
       // A change between two stations (walk over): both ends are marked.
-      if (previous) previous.isChange = true
+      // ponytail: the walk itself is not timed; it only has to take more than no time (the next train leaves after this one gets in).
+      if (previous)
+        Object.assign(previous, { isChange: true, missed: (previous.expectedArrival ?? 0) >= (first.expectedDeparture ?? 0) })
       drafts.push(first)
     }
 
-    for (const stop of train.stopStations) {
+    // A train that now ends early (the API's last stop is one of its stops) ends the ride there.
+    const end = train.isLastStopChanged ? train.stopStations.findIndex((s) => s.stationId === train.lastStopId) : -1
+    const stopStations = end === -1 ? train.stopStations : train.stopStations.slice(0, end)
+    for (const stop of stopStations) {
       if (stop.cancelled) continue
       drafts.push({
         stationId: stop.stationId,
@@ -90,15 +113,16 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
       })
     }
 
+    const last = end === -1 ? null : train.stopStations[end]!
     drafts.push({
-      stationId: train.destinationStationId,
+      stationId: last ? last.stationId : train.destinationStationId,
       trainNumber: train.trainNumber,
-      arrival: train.arrivalTime,
+      arrival: last ? last.arrivalTime : train.arrivalTime,
       departure: null,
-      expectedArrival: shift(train.arrivalTime, train.delay),
+      expectedArrival: shift(last ? last.arrivalTime : train.arrivalTime, train.delay),
       expectedDeparture: null,
       delay: train.delay,
-      platform: train.destinationPlatform,
+      platform: last ? last.platform : train.destinationPlatform,
       isChange: false,
       missed: false,
     })
@@ -108,17 +132,19 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
   // Leaving never comes before arriving: a missed change keeps the rider at the station.
   const leave = (s: Draft) => Math.max(s.expectedDeparture ?? 0, s.expectedArrival ?? 0) as NaiveTime
   const start = leave(drafts[0])
+  // Stops up to `left` are behind the train whatever the times now say.
+  const gone = (i: number) => i <= left
 
   // The stop the train is at, or else the first one still ahead.
-  let current = drafts.findIndex((s, i) => i > 0 && reach(s) <= now && now < leave(s))
-  const ahead = drafts.findIndex((s) => reach(s) > now)
+  let current = drafts.findIndex((s, i) => i > 0 && !gone(i) && reach(s) <= now && now < leave(s))
+  const ahead = drafts.findIndex((s, i) => !gone(i) && reach(s) > now)
 
   let status: RideStatus
   const missed = drafts.findIndex((s) => s.missed && reach(s) <= now)
   if (missed !== -1) {
     status = { kind: "missedChange", stop: missed }
     current = missed
-  } else if (now < start) status = { kind: "waiting", minutes: minutesBetween(now, start) }
+  } else if (left < 0 && now < start) status = { kind: "waiting", minutes: minutesBetween(now, start) }
   else if (ahead === -1 && current === -1) status = { kind: "arrived" }
   else if (current !== -1) status = { kind: "atStation", stop: current, minutes: minutesBetween(now, leave(drafts[current])) }
   else status = { kind: "moving", stop: ahead, minutes: minutesBetween(now, reach(drafts[ahead])) }
@@ -128,7 +154,7 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
     let state: StopState = "upcoming"
     if (i === current) state = "current"
     else if (status.kind === "missedChange") state = i < status.stop ? "passed" : "upcoming"
-    else if (status.kind === "arrived" || leave(s) <= now) state = "passed"
+    else if (status.kind === "arrived" || gone(i) || leave(s) <= now) state = "passed"
     else if (status.kind === "moving" && i === status.stop) state = "next"
     else if (status.kind === "atStation" && i === status.stop + 1) state = "next"
     return { ...s, state }

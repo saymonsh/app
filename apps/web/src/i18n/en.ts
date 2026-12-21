@@ -146,6 +146,11 @@ export const en: Record<TranslationKey, string> = {
   "ride.now": "Now",
   "ride.next": "Next",
   "ride.expected": "Expected {time}",
+  "ride.stale": "Not updated for {minutes} min. Position from the last update",
+  "ride.lost": "This trip is not in the latest update. Position from the saved trip",
+  "ride.cancelled": "The train was cancelled",
+  "ride.station": "Station {id}",
+  "ride.mapFailed": "The map did not load",
 
   "stations.stationTitle": "{station} train station",
 
@@ -228,7 +233,8 @@ export const en: Record<TranslationKey, string> = {
   "voucher.cancelHint": "To cancel, use the link in Israel Railways' SMS",
   "voucher.privacyNote": "Your details go to Israel Railways and are not stored by us",
   "voucher.removeCancelled": "Already cancelled? Remove it from this browser",
-  "voucher.removeConfirm": "Only remove it if you cancelled it with the link in Israel Railways' SMS. It's removed from this browser only.",
+  "voucher.removeConfirm":
+    "Only remove it if you cancelled it with the link in Israel Railways' SMS. It's removed from this browser only.",
   "voucher.close": "Close",
   "voucher.share": "Share voucher image",
   "voucher.print": "Print voucher",

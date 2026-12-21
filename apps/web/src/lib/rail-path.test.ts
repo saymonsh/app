@@ -26,12 +26,39 @@ describe("rail-path", () => {
     expect(line).toContainEqual(stationPoint("4600")!)
   })
   test("pointAlong goes by distance", () => {
-    expect(pointAlong([[0, 0], [0, 1], [0, 3]], 0.5)).toEqual([0, 1.5])
-    expect(pointAlong([[0, 0], [0, 1]], 2)).toEqual([0, 1])
+    expect(
+      pointAlong(
+        [
+          [0, 0],
+          [0, 1],
+          [0, 3],
+        ],
+        0.5,
+      ),
+    ).toEqual([0, 1.5])
+    expect(
+      pointAlong(
+        [
+          [0, 0],
+          [0, 1],
+        ],
+        2,
+      ),
+    ).toEqual([0, 1])
   })
   test("the train is at the station, then on the track between stations", () => {
     const train = (n: number, from: string, to: string, dep: string, arr: string) =>
-      ({ trainNumber: n, originStationId: from, destinationStationId: to, departureTime: at(dep), arrivalTime: at(arr), originPlatform: 1, destinationPlatform: 2, delay: 0, stopStations: [] }) as unknown as Train
+      ({
+        trainNumber: n,
+        originStationId: from,
+        destinationStationId: to,
+        departureTime: at(dep),
+        arrivalTime: at(arr),
+        originPlatform: 1,
+        destinationPlatform: 2,
+        delay: 0,
+        stopStations: [],
+      }) as unknown as Train
     const route = { trains: [train(1, "8600", "680", "10:00", "10:20")] } as RouteItem
     expect(trainOnMap(rideProgress(route, at("09:50")))!.at).toEqual(stationPoint("8600")!)
     const half = trainOnMap(rideProgress(route, at("10:10")))!
@@ -41,5 +68,21 @@ describe("rail-path", () => {
     const walked = length([...half.track.slice(0, upTo), half.at])
     expect(Math.abs(walked - length(half.track) / 2)).toBeLessThan(1)
     expect(trainOnMap(rideProgress(route, at("10:30")))!.at).toEqual(stationPoint("680")!)
+  })
+  test("a walk between two stations is drawn straight, not along the track", () => {
+    const train = (n: number, from: string, to: string, dep: string, arr: string) =>
+      ({
+        trainNumber: n,
+        originStationId: from,
+        destinationStationId: to,
+        departureTime: at(dep),
+        arrivalTime: at(arr),
+        originPlatform: 1,
+        destinationPlatform: 2,
+        delay: 0,
+        stopStations: [],
+      }) as unknown as Train
+    const walk = { trains: [train(1, "3700", "4600", "10:00", "10:06"), train(2, "4900", "8600", "10:20", "10:40")] } as RouteItem
+    expect(trainOnMap(rideProgress(walk, at("10:12")))!.track).toEqual([stationPoint("4600")!, stationPoint("4900")!])
   })
 })

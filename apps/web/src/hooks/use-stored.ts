@@ -6,6 +6,8 @@ import {
   appBannerDismissed,
   routePlan,
   storedVouchers,
+  storedRide,
+  type StoredRide,
   subscribeToStorage,
   type StoredRoute,
   type StoredRoutePlan,
@@ -61,6 +63,22 @@ export function useStoredRoutePlan(): StoredRoutePlan {
       return planCache.value
     },
     () => EMPTY_PLAN,
+  )
+}
+
+let rideCache: { raw: string; value: StoredRide | null } | null = null
+
+/** The ride the rider started in this browser; none during SSR and until hydration. */
+export function useStoredRide(): StoredRide | null {
+  return useSyncExternalStore(
+    subscribeToStorage,
+    () => {
+      const next = storedRide.get()
+      const raw = JSON.stringify(next)
+      if (!rideCache || rideCache.raw !== raw) rideCache = { raw, value: next }
+      return rideCache.value
+    },
+    () => null,
   )
 }
 

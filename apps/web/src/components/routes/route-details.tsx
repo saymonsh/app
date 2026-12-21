@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react"
+import { useEffect, useId, useState, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import {
   AlertTriangle,
@@ -22,6 +22,9 @@ import { CancelledBadge, DelayBadge, useChangesText } from "./route-badges"
 import { RouteActions } from "./route-actions"
 import { VoucherCard } from "./voucher"
 import { LiveRide } from "./live-ride"
+import { useStoredRide } from "@/hooks/use-stored"
+import { storedRide } from "@/lib/storage"
+import { sameTrip } from "@/lib/ride"
 import { Tooltip } from "../tooltip"
 
 const SAFE_CHANGE_MINUTES = 3
@@ -31,9 +34,12 @@ export function RouteDetails({
   originId,
   destinationId,
   shareUrl,
+  updatedAt,
   className,
 }: {
   route: RouteItem
+  /** When the results this trip comes from were fetched; null when the trip is a ride no longer in them. */
+  updatedAt: number | null
   originId: string
   destinationId: string
   shareUrl: string
@@ -43,7 +49,13 @@ export function RouteDetails({
   const locale = useLocale()
   const changesText = useChangesText()
   const [showFullRoute, setShowFullRoute] = useState(false)
-  const [riding, setRiding] = useState(false)
+  // The ride lives in storage, not in this component: it outlasts a reload and a look at another trip.
+  const ride = useStoredRide()
+  const riding = ride && sameTrip(ride.route, route) ? ride : null
+  // Each refresh of the results brings the delays the ride is drawn from.
+  useEffect(() => {
+    if (riding && JSON.stringify(riding.route) !== JSON.stringify(route)) storedRide.set({ ...riding, route })
+  }, [riding, route])
   const Arrow = locale === "he" ? ArrowLeft : ArrowRight
   const changes = route.trains.length - 1
   const delay = Math.max(route.delay, route.arrivalDelay)
@@ -120,10 +132,16 @@ export function RouteDetails({
         )}
 
         {riding ? (
-          <LiveRide route={route} onStop={() => setRiding(false)} />
+          <LiveRide
+            route={route}
+            left={riding.left}
+            onLeft={(left) => storedRide.set({ route, left })}
+            updatedAt={updatedAt}
+            onStop={() => storedRide.set(null)}
+          />
         ) : (
           !route.isCancelled && (
-            <button type="button" className="btn-primary self-start" onClick={() => setRiding(true)}>
+            <button type="button" className="btn-primary self-start" onClick={() => storedRide.set({ route, left: -1 })}>
               <TrainFront className="size-5" aria-hidden="true" />
               {t("ride.start")}
             </button>

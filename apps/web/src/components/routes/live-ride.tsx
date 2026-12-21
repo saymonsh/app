@@ -1,17 +1,37 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { TrainFront, X } from "lucide-react"
 import type { RouteItem } from "@/lib/api/types"
 import { rideProgress, type RideStop } from "@/lib/ride"
-import { formatClock, naiveNow, type NaiveTime } from "@/lib/time"
+import { formatClock, naiveNow, setServerClock, type NaiveTime } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
 import { cn } from "@/lib/cn"
-import { RideMap } from "./ride-map"
 
 const TICK_MS = 15_000
+const STALE_MS = 2 * 60_000
+
+// The map, Leaflet and the track file load only once a ride is open; with no network then, the ride shows without it.
+const RideMap = lazy(() => import("./ride-map").catch(() => ({ default: MapFailed })))
+function MapFailed() {
+  return <p className="mt-3 text-[13px] text-muted">{useT()("ride.mapFailed")}</p>
+}
 
 /** "I'm on this train": where the trip is now. The route itself refreshes every minute with the search results. */
-export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => void }) {
+export function LiveRide({
+  route,
+  left,
+  onLeft,
+  updatedAt,
+  onStop,
+}: {
+  route: RouteItem
+  /** The last stop the rider was seen leaving, kept across refreshes (see `rideProgress`). */
+  left: number
+  onLeft: (left: number) => void
+  /** When the results were fetched; null when the trip is no longer in them. */
+  updatedAt: number | null
+  onStop: () => void
+}) {
   const t = useT()
   const locale = useLocale()
   const [now, setNow] = useState(() => naiveNow())
@@ -19,10 +39,28 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
     const id = setInterval(() => setNow(naiveNow()), TICK_MS)
     return () => clearInterval(id)
   }, [])
+  // The position comes from the clock, so a device clock minutes off moves the train as far. The server's clock is
+  // read from a small file of this site (no request to the railway).
+  useEffect(() => {
+    fetch("/robots.txt", { method: "HEAD", cache: "no-store" })
+      .then((response) => {
+        setServerClock(response.headers.get("date"))
+        setNow(naiveNow())
+      })
+      .catch(() => {})
+  }, [])
 
-  const ride = rideProgress(route, now)
+  const ride = rideProgress(route, now, left)
   const { stops, status, train } = ride
-  const name = (stop: RideStop) => stationNameById(stop.stationId, locale)
+  // ponytail: kept as a stop index; a refresh that drops a stop before it (cancelled) moves it one stop on.
+  const seen = stops.map((s) => s.state).lastIndexOf("passed")
+  useEffect(() => {
+    if (seen > left) onLeft(seen)
+  }, [seen, left, onLeft])
+  const stationName = (id: string) => stationNameById(id, locale) || t("ride.station", { id })
+  const name = (stop: RideStop) => stationName(stop.stationId)
+  const age = updatedAt === null ? 0 : Date.now() - updatedAt
+  const endsEarly = route.trains.filter((tr) => tr.isLastStopChanged)
   const last = stops[stops.length - 1]
 
   let headline: string
@@ -40,7 +78,12 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
   const missedAhead = status.kind !== "missedChange" && stops.find((s) => s.missed)
   // Read out only when the stop changes, not every minute the countdown moves.
   const focus = stops.find((s) => s.state === "current") ?? stops.find((s) => s.state === "next")
-  const liveText = status.kind === "missedChange" ? headline : focus ? `${t(focus.state === "current" ? "ride.now" : "ride.next")}: ${name(focus)}` : ""
+  const liveText =
+    status.kind === "missedChange"
+      ? headline
+      : focus
+        ? `${t(focus.state === "current" ? "ride.now" : "ride.next")}: ${name(focus)}`
+        : ""
 
   return (
     <section className="rounded-2xl border border-brand/40 bg-surface px-4 py-3" aria-label={t("ride.title")}>
@@ -54,7 +97,20 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
         </button>
       </div>
 
+      {route.isCancelled && <p className="mt-2 text-[14px] font-bold text-danger-text">{t("ride.cancelled")}</p>}
+      {endsEarly.map((tr) => (
+        <p key={tr.trainNumber} className="mt-2 text-[14px] text-danger-text">
+          {t("details.lastStopChanged", { station: stationName(tr.lastStopId) })}
+        </p>
+      ))}
       {missedAhead && <p className="mt-2 text-[14px] text-danger-text">{t("details.missedChange")}</p>}
+      {updatedAt === null ? (
+        <p className="mt-2 text-[14px] text-warning-text">{t("ride.lost")}</p>
+      ) : (
+        age > STALE_MS && (
+          <p className="mt-2 text-[14px] text-warning-text">{t("ride.stale", { minutes: Math.floor(age / 60_000) })}</p>
+        )
+      )}
 
       <ol className="flex flex-col">
         {stops.map((stop, i) => (
@@ -63,12 +119,15 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
             stop={stop}
             name={name(stop)}
             isLast={i === stops.length - 1}
+            boarding={i === 0}
             train={train.stop === i ? train.fraction : null}
           />
         ))}
       </ol>
 
-      <RideMap ride={ride} />
+      <Suspense fallback={<div className="mt-3 h-72" />}>
+        <RideMap ride={ride} />
+      </Suspense>
 
       <p className="mt-2 text-[12px] text-muted">{t("ride.estimate")}</p>
     </section>
@@ -76,7 +135,19 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
 }
 
 /** `train`: the train is on this row's stretch of line, 0 = at this stop, 1 = at the next. */
-function StopRow({ stop, name, isLast, train }: { stop: RideStop; name: string; isLast: boolean; train: number | null }) {
+function StopRow({
+  stop,
+  name,
+  isLast,
+  boarding,
+  train,
+}: {
+  stop: RideStop
+  name: string
+  isLast: boolean
+  boarding: boolean
+  train: number | null
+}) {
   const t = useT()
   const label = { passed: t("ride.passed"), current: t("ride.now"), next: t("ride.next"), upcoming: null }[stop.state]
 
@@ -114,8 +185,15 @@ function StopRow({ stop, name, isLast, train }: { stop: RideStop; name: string; 
         {name}
         {stop.isChange && <span className="ms-1 text-[13px] text-warning-text">⇄</span>}
       </span>
+      {/* Where to get on: the first train and each change (the platform of the train leaving). Outside the name, which
+          gives way first on a narrow screen. */}
+      {(boarding || stop.isChange) && stop.departure !== null && (
+        <span className="shrink-0 text-[13px] text-muted">{t("details.platform", { platform: stop.platform })}</span>
+      )}
       {label && (
-        <span className={cn("badge text-[12px]", stop.state === "passed" ? "bg-line/60" : "bg-brand-soft text-brand-text")}>{label}</span>
+        <span className={cn("badge text-[12px]", stop.state === "passed" ? "bg-line/60" : "bg-brand-soft text-brand-text")}>
+          {label}
+        </span>
       )}
       <span className="tabular shrink-0 text-[14px]">
         {/* A change shows both ends: getting in on one train, leaving on the next. */}
@@ -146,7 +224,10 @@ function Clock({ scheduled, expected, danger }: { scheduled: NaiveTime | null; e
     return <span className={cn(danger && "text-danger-text")}>{formatClock(scheduled)}</span>
   return (
     <>
-      <span className="text-danger-text" title={t("ride.expected", { time: formatClock(expected) })}>
+      <span
+        className={expected > scheduled ? "text-danger-text" : "text-success-text"}
+        title={t("ride.expected", { time: formatClock(expected) })}
+      >
         {formatClock(expected)}
       </span>{" "}
       <s className="text-[12px] text-muted">{formatClock(scheduled)}</s>

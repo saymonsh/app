@@ -10,7 +10,8 @@ export type LatLon = [number, number]
 const stations = tracks.stations as unknown as Record<string, LatLon>
 const next = new Map<string, { to: string; m: number; line: LatLon[] }[]>()
 for (const s of tracks.segments) {
-  const line = s.line as unknown as LatLon[], m = length(line)
+  const line = s.line as unknown as LatLon[],
+    m = length(line)
   if (!next.has(s.a)) next.set(s.a, [])
   if (!next.has(s.b)) next.set(s.b, [])
   next.get(s.a)!.push({ to: s.b, m, line })
@@ -18,7 +19,7 @@ for (const s of tracks.segments) {
 }
 
 export function meters(a: LatLon, b: LatLon): number {
-  const x = ((b[1] - a[1]) * Math.PI) / 180 * Math.cos((((a[0] + b[0]) / 2) * Math.PI) / 180)
+  const x = (((b[1] - a[1]) * Math.PI) / 180) * Math.cos((((a[0] + b[0]) / 2) * Math.PI) / 180)
   const y = ((b[0] - a[0]) * Math.PI) / 180
   return 6371000 * Math.hypot(x, y)
 }
@@ -36,11 +37,14 @@ export function stationPoint(id: string): LatLon | undefined {
 /** The track from station a to station b: the shortest way over the station-to-station segments.
  *  A straight line when the network has no way between them; undefined for an unknown station. */
 export function legPath(a: string, b: string): LatLon[] | undefined {
-  const from = stations[a], to = stations[b]
+  const from = stations[a],
+    to = stations[b]
   if (!from || !to) return undefined
   if (a === b) return [from]
   // ponytail: Dijkstra with a linear scan for the nearest open station; 69 stations, so no heap is needed.
-  const dist = new Map([[a, 0]]), via = new Map<string, { at: string; line: LatLon[] }>(), done = new Set<string>()
+  const dist = new Map([[a, 0]]),
+    via = new Map<string, { at: string; line: LatLon[] }>(),
+    done = new Set<string>()
   for (;;) {
     let here: string | undefined
     for (const [id, d] of dist) if (!done.has(id) && (here === undefined || d < dist.get(here)!)) here = id
@@ -48,7 +52,10 @@ export function legPath(a: string, b: string): LatLon[] | undefined {
     done.add(here)
     for (const step of next.get(here) ?? []) {
       const d = dist.get(here)! + step.m
-      if (d < (dist.get(step.to) ?? Infinity)) { dist.set(step.to, d); via.set(step.to, { at: here, line: step.line }) }
+      if (d < (dist.get(step.to) ?? Infinity)) {
+        dist.set(step.to, d)
+        via.set(step.to, { at: here, line: step.line })
+      }
     }
   }
   if (!via.has(b)) return [from, to]
@@ -63,7 +70,9 @@ export function legPath(a: string, b: string): LatLon[] | undefined {
 export function pointAlong(line: LatLon[], fraction: number): LatLon {
   let left = length(line) * Math.min(1, Math.max(0, fraction))
   for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1]!, b = line[i]!, m = meters(a, b)
+    const a = line[i - 1]!,
+      b = line[i]!,
+      m = meters(a, b)
     if (left <= m && m > 0) return [a[0] + ((b[0] - a[0]) * left) / m, a[1] + ((b[1] - a[1]) * left) / m]
     left -= m
   }
@@ -71,14 +80,23 @@ export function pointAlong(line: LatLon[], fraction: number): LatLon {
 }
 
 /** Where the train is on the map now, and the track it is on (empty when it stands at a station). */
+/** The line between two stops of a ride: along the track on one train, straight across a walk between two stations. */
+export function rideLeg(here: { stationId: string; trainNumber: number }, ahead: { stationId: string; trainNumber: number }) {
+  if (here.trainNumber === ahead.trainNumber) return legPath(here.stationId, ahead.stationId)
+  const a = stationPoint(here.stationId),
+    b = stationPoint(ahead.stationId)
+  return a && b ? [a, b] : undefined
+}
+
 export function trainOnMap(ride: Ride): { at: LatLon; track: LatLon[] } | undefined {
   const { stop, fraction } = ride.train
-  const here = ride.stops[stop], ahead = ride.stops[stop + 1]
+  const here = ride.stops[stop],
+    ahead = ride.stops[stop + 1]
   if (!here) return undefined
   if (!ahead || fraction <= 0) {
     const at = stationPoint(here.stationId)
     return at && { at, track: [] }
   }
-  const track = legPath(here.stationId, ahead.stationId)
+  const track = rideLeg(here, ahead)
   return track && { at: pointAlong(track, fraction), track }
 }

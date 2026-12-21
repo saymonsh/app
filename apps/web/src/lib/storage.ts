@@ -1,4 +1,5 @@
 import type { StoredVoucher } from "./voucher"
+import type { RouteItem } from "./api/types"
 
 // Per-browser preferences in localStorage. Every access is try/catch-wrapped: storage may be unavailable (private mode, SSR).
 const RECENT_KEY = "better-rail:recent-routes"
@@ -73,6 +74,22 @@ export const themePreference = {
   set: (value: ThemeOverride | null) => write(THEME_KEY, value),
 }
 
+const RIDE_KEY = "better-rail:ride"
+
+/**
+ * The trip the rider said they are on ("I'm on this train"), as last seen, and the last stop they were seen leaving
+ * (`left` in ride.ts). Kept so the ride survives a reload, a look at another trip, and a refresh that no longer lists it.
+ */
+export interface StoredRide {
+  route: RouteItem
+  left: number
+}
+
+export const storedRide = {
+  get: () => read<StoredRide | null>(RIDE_KEY, null),
+  set: (ride: StoredRide | null) => write(RIDE_KEY, ride),
+}
+
 /** Subscribes to changes made through this module (same tab) and by other tabs. */
 export function subscribeToStorage(callback: () => void) {
   if (typeof window === "undefined") return () => {}
@@ -108,7 +125,10 @@ export const storedVouchers = {
     read<StoredVoucher[]>(VOUCHERS_KEY, []).filter((v) => v.arrivalTime > now - KEEP_VOUCHER_AFTER_ARRIVAL_MS),
   add: (voucher: StoredVoucher, now: number) => write(VOUCHERS_KEY, [...storedVouchers.get(now), voucher]),
   remove: (code: string, now: number) =>
-    write(VOUCHERS_KEY, storedVouchers.get(now).filter((v) => v.confirmationCode !== code)),
+    write(
+      VOUCHERS_KEY,
+      storedVouchers.get(now).filter((v) => v.confirmationCode !== code),
+    ),
 }
 
 /** The last number a voucher was booked with, prefilled next time. */

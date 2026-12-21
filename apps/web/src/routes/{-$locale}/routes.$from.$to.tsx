@@ -19,7 +19,8 @@ import {
 import type { RouteItem, RoutesResult, RoutesSearch } from "@/lib/api/types"
 import { heroImagePath, routeSeoText, tripFacts, type TripFacts } from "@/lib/route-seo"
 import { requestOrigin } from "@/lib/request-origin"
-import { useHideSlowTrains } from "@/hooks/use-stored"
+import { useHideSlowTrains, useStoredRide } from "@/hooks/use-stored"
+import { sameTrip } from "@/lib/ride"
 import { useNow } from "@/hooks/use-now"
 import { useScrollMemory } from "@/hooks/use-scroll-memory"
 import {
@@ -338,8 +339,13 @@ function RoutesPage() {
   const extraDayCount = Math.min(Math.max(extraDays, linkedDay), MAX_EXTRA_DAYS)
   const extraDayDates = Array.from({ length: extraDayCount }, (_, index) => dateKey(addDays(startOfDay(firstDay), index + 1)))
   const extraDayQueries = useQueries({
-    queries: extraDayDates.map((date) =>
-      routesQueryOptions({ originId: origin.id, destinationId: destination.id, date, hour: "12:00" }),
+    queries: extraDayDates.map(
+      (date) =>
+        // The day a trip is open from refreshes like the first one: it may be a ride in progress.
+        ({
+          ...routesQueryOptions({ originId: origin.id, destinationId: destination.id, date, hour: "12:00" }),
+          refetchInterval: date === search.day ? ROUTES_REFETCH_INTERVAL_MS : false,
+        }),
     ),
   })
 
@@ -347,7 +353,17 @@ function RoutesPage() {
   // date was moved onto it, say) — the selection is looked for in the first day.
   const selectedDayIndex = search.day ? extraDayDates.indexOf(search.day) : -1
   const selectedDayQuery = selectedDayIndex >= 0 ? extraDayQueries[selectedDayIndex] : query
-  const selected = selectedDayQuery?.data?.routes.find((route) => route.id === search.trip)
+  const dayRoutes = selectedDayQuery?.data?.routes
+  const found = dayRoutes?.find((route) => route.id === search.trip)
+  // A ride in progress is followed by its planned start, not its id: a new train number gives the trip a new id.
+  // Gone from the latest results altogether, it carries on with what it last saw, and says so.
+  const ride = useStoredRide()
+  const rideHere = !found && dayRoutes && ride && ride.route.id === search.trip ? ride.route : undefined
+  const renamed = rideHere && dayRoutes?.find((route) => sameTrip(route, rideHere))
+  const selected = found ?? renamed ?? rideHere
+  useEffect(() => {
+    if (renamed) void navigate({ search: (prev) => ({ ...prev, trip: renamed.id }), replace: true, resetScroll: false })
+  }, [renamed, navigate])
   const shareUrl = originUrl(href)
   const nextDayLabel = formatDayLabel(addDays(startOfDay(firstDay), extraDayCount + 1), locale, now)
   const Arrow = locale === "he" ? ArrowLeft : ArrowRight
@@ -762,6 +778,7 @@ function RoutesPage() {
                   <RouteDetails
                     key={selected.id}
                     route={selected}
+                    updatedAt={selected === rideHere ? null : (selectedDayQuery?.dataUpdatedAt ?? null)}
                     originId={origin.id}
                     destinationId={destination.id}
                     shareUrl={shareUrl}

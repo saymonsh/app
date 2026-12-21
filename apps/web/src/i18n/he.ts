@@ -142,6 +142,11 @@ export const he = {
   "ride.now": "עכשיו",
   "ride.next": "הבאה",
   "ride.expected": "צפי {time}",
+  "ride.stale": "המידע לא התעדכן {minutes} דק׳. המיקום לפי העדכון האחרון",
+  "ride.lost": "הנסיעה לא מופיעה בעדכון האחרון. המיקום לפי המידע השמור",
+  "ride.cancelled": "הרכבת בוטלה",
+  "ride.station": "תחנה {id}",
+  "ride.mapFailed": "המפה לא נטענה",
 
   "stations.stationTitle": "תחנת רכבת {station}",
 
