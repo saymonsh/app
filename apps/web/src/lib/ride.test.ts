@@ -44,10 +44,13 @@ describe("rideProgress", () => {
     expect(rideProgress(route, at("10:40")).status).toEqual({ kind: "arrived" })
     expect(states("10:40")).toBe("pppp")
   })
-  test("progress runs from 0 to 1", () => {
-    expect(rideProgress(route, at("09:00")).progress).toBe(0)
-    expect(rideProgress(route, at("10:20")).progress).toBeCloseTo(0.5)
-    expect(rideProgress(route, at("11:00")).progress).toBe(1)
+  test("places the train between the stop it left and the next one", () => {
+    expect(rideProgress(route, at("09:00")).train).toEqual({ stop: 0, fraction: 0 })
+    expect(rideProgress(route, at("10:05")).train).toEqual({ stop: 0, fraction: 0.5 }) // 10:02 → 10:08
+    expect(rideProgress(route, at("10:08")).train).toEqual({ stop: 1, fraction: 0 })
+    expect(rideProgress(route, at("10:24")).train).toEqual({ stop: 2, fraction: 0 })
+    expect(rideProgress(route, at("10:32")).train).toEqual({ stop: 2, fraction: 0.5 }) // 10:26 → 10:38
+    expect(rideProgress(route, at("11:00")).train).toEqual({ stop: 3, fraction: 0 })
   })
   test("a change the delay makes impossible", () => {
     // First train 6 late: in at 10:26, the next train leaves 10:24.
@@ -56,7 +59,7 @@ describe("rideProgress", () => {
     expect(rideProgress(late, at("10:25")).status).toEqual({ kind: "moving", stop: 1, minutes: 1 })
     expect(rideProgress(late, at("10:27")).status).toEqual({ kind: "missedChange", stop: 1 })
     expect(rideProgress(late, at("10:27")).stops.map((s) => s.state[0]).join("")).toBe("pcu")
-    expect(rideProgress(late, at("10:35")).progress).toBe(rideProgress(late, at("10:35")).stops[1].position)
+    expect(rideProgress(late, at("10:35")).train).toEqual({ stop: 1, fraction: 0 })
   })
   test("skips cancelled stops and keeps both ends of a walk-over change", () => {
     const walk = {

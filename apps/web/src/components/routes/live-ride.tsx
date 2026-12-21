@@ -19,7 +19,7 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
     return () => clearInterval(id)
   }, [])
 
-  const { stops, status, progress } = rideProgress(route, now)
+  const { stops, status, train } = rideProgress(route, now)
   const name = (stop: RideStop) => stationNameById(stop.stationId, locale)
   const last = stops[stops.length - 1]
 
@@ -54,35 +54,15 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
 
       {missedAhead && <p className="mt-2 text-[14px] text-danger-text">{t("details.missedChange")}</p>}
 
-      {/* Place axis: the stations along one line, spaced by time, with the train between them. */}
-      <div className="relative mx-3 mb-7 mt-6 h-1 rounded-full bg-line" aria-hidden="true">
-        <div className="absolute inset-y-0 start-0 rounded-full bg-brand" style={{ width: `${progress * 100}%` }} />
-        {stops.map((stop, i) => (
-          <span
-            key={`${stop.stationId}-${i}`}
-            className={cn(
-              "absolute top-1/2 size-3 -translate-y-1/2 rounded-full border-2 bg-surface ltr:-translate-x-1/2 rtl:translate-x-1/2",
-              stop.state === "passed" || stop.state === "current" ? "border-brand bg-brand" : "border-line-strong",
-              stop.isChange && "size-3.5 border-warning-text",
-            )}
-            style={{ insetInlineStart: `${stop.position * 100}%` }}
-          />
-        ))}
-        <TrainFront
-          className="absolute -top-6 size-5 text-brand-text ltr:-translate-x-1/2 rtl:translate-x-1/2"
-          style={{ insetInlineStart: `${progress * 100}%` }}
-        />
-        <span className="absolute top-3 -start-3 whitespace-nowrap text-[12px] text-muted">
-          {name(stops[0])}
-        </span>
-        <span className="absolute top-3 -end-3 whitespace-nowrap text-[12px] text-muted">
-          {name(last)}
-        </span>
-      </div>
-
       <ol className="flex flex-col">
         {stops.map((stop, i) => (
-          <StopRow key={`${stop.stationId}-${i}`} stop={stop} name={name(stop)} isLast={i === stops.length - 1} />
+          <StopRow
+            key={`${stop.stationId}-${i}`}
+            stop={stop}
+            name={name(stop)}
+            isLast={i === stops.length - 1}
+            train={train.stop === i ? train.fraction : null}
+          />
         ))}
       </ol>
 
@@ -91,7 +71,8 @@ export function LiveRide({ route, onStop }: { route: RouteItem; onStop: () => vo
   )
 }
 
-function StopRow({ stop, name, isLast }: { stop: RideStop; name: string; isLast: boolean }) {
+/** `train`: the train is on this row's stretch of line, 0 = at this stop, 1 = at the next. */
+function StopRow({ stop, name, isLast, train }: { stop: RideStop; name: string; isLast: boolean; train: number | null }) {
   const t = useT()
   const label = { passed: t("ride.passed"), current: t("ride.now"), next: t("ride.next"), upcoming: null }[stop.state]
 
@@ -101,6 +82,17 @@ function StopRow({ stop, name, isLast }: { stop: RideStop; name: string; isLast:
       {!isLast && (
         <span
           className={cn("absolute start-[5px] top-1/2 h-full w-0.5", stop.state === "passed" ? "bg-brand" : "bg-line")}
+          aria-hidden="true"
+        />
+      )}
+      {/* ponytail: the stretch is drawn as this row's height; a taller next row (a change) puts the train a little early. */}
+      {train !== null && train > 0 && (
+        <span className="absolute start-[5px] top-1/2 w-0.5 bg-brand" style={{ height: `${train * 100}%` }} aria-hidden="true" />
+      )}
+      {train !== null && (
+        <TrainFront
+          className="absolute -start-1 z-10 size-5 -translate-y-1/2 rounded-full bg-surface p-0.5 text-brand-text"
+          style={{ top: `calc(50% + ${train * 100}%)` }}
           aria-hidden="true"
         />
       )}

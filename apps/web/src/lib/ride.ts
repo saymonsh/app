@@ -21,8 +21,6 @@ export interface RideStop {
   /** A change the delays leave no time for: the next train is expected to leave before this one gets in. */
   missed: boolean
   state: StopState
-  /** 0..1 along the trip, by expected time. */
-  position: number
 }
 
 export type RideStatus =
@@ -35,11 +33,11 @@ export type RideStatus =
 export interface Ride {
   stops: RideStop[]
   status: RideStatus
-  /** 0..1 along the trip, by expected time. */
-  progress: number
+  /** Where the train is drawn: on the line from stops[stop] toward the next stop, 0 = at stops[stop]. By expected time. */
+  train: { stop: number; fraction: number }
 }
 
-type Draft = Omit<RideStop, "state" | "position">
+type Draft = Omit<RideStop, "state">
 
 export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
   const drafts: Draft[] = []
@@ -110,9 +108,6 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
   // Leaving never comes before arriving: a missed change keeps the rider at the station.
   const leave = (s: Draft) => Math.max(s.expectedDeparture ?? 0, s.expectedArrival ?? 0) as NaiveTime
   const start = leave(drafts[0])
-  const end = reach(drafts[drafts.length - 1])
-  const span = Math.max(end - start, 1)
-  const along = (time: NaiveTime) => Math.min(1, Math.max(0, (time - start) / span))
 
   // The stop the train is at, or else the first one still ahead.
   let current = drafts.findIndex((s, i) => i > 0 && reach(s) <= now && now < leave(s))
@@ -136,10 +131,16 @@ export function rideProgress(route: RouteItem, now: NaiveTime): Ride {
     else if (status.kind === "arrived" || leave(s) <= now) state = "passed"
     else if (status.kind === "moving" && i === status.stop) state = "next"
     else if (status.kind === "atStation" && i === status.stop + 1) state = "next"
-    return { ...s, state, position: along(reach(s)) }
+    return { ...s, state }
   })
 
   // Stuck at a missed change: the rider stays there, whatever the clock says.
-  const progress = status.kind === "missedChange" ? stops[status.stop].position : along(now)
-  return { stops, status, progress }
+  let train = { stop: current === -1 ? 0 : current, fraction: 0 }
+  if (status.kind === "arrived") train = { stop: drafts.length - 1, fraction: 0 }
+  else if (status.kind === "moving") {
+    const from = drafts[status.stop - 1]
+    const leg = Math.max(reach(drafts[status.stop]) - leave(from), 1)
+    train = { stop: status.stop - 1, fraction: Math.min(1, Math.max(0, (now - leave(from)) / leg)) }
+  }
+  return { stops, status, train }
 }
