@@ -125,10 +125,38 @@ describe("rideProgress", () => {
       ({ trains: [train(1, "3700", "8600", "10:00", "10:20", delay, [["4600", "10:06", "10:07"]])] }) as RouteItem
     const before = rideProgress(late(0), at("10:12"))
     expect(before.train.stop).toBe(1) // left HaShalom at 10:07
-    const after = rideProgress(late(6), at("10:12"), 1) // now 6 late: HaShalom would be 10:12–10:13
+    const after = rideProgress(late(6), at("10:12"), "1:4600") // now 6 late: HaShalom would be 10:12–10:13
     expect(after.stops[1].state).toBe("passed")
     expect(after.status.kind).toBe("moving")
     expect(after.train).toEqual({ stop: 1, fraction: 0 })
+  })
+  test("a stop cancelled before the one left does not move the rider on", () => {
+    const route = (cancelled: boolean) =>
+      ({
+        trains: [
+          train(1, "3700", "8600", "10:00", "10:20", 0, [
+            ["4600", "10:06", "10:07", cancelled],
+            ["4900", "10:12", "10:13"],
+          ]),
+        ],
+      }) as RouteItem
+    expect(rideProgress(route(false), at("10:14")).stops[2].state).toBe("passed") // left Arlozorov at 10:13
+    const after = rideProgress(route(true), at("10:14"), "1:4900")
+    expect(after.stops.map((s) => s.state)).toEqual(["passed", "passed", "next"])
+    expect(after.status.kind).toBe("moving")
+  })
+  test("a first train that ends early misses the change", () => {
+    const short = {
+      trains: [
+        {
+          ...train(1, "3700", "8600", "10:00", "10:20", 0, [["4600", "10:06", "10:07"]]),
+          lastStopId: "4600",
+          isLastStopChanged: true,
+        },
+        train(2, "8600", "680", "10:26", "10:38", 0),
+      ],
+    } as unknown as RouteItem
+    expect(rideProgress(short, at("10:10")).status).toEqual({ kind: "missedChange", stop: 1 })
   })
   test("never counts down to 0 minutes", () => {
     expect(rideProgress(route, naiveFromParts("2026-12-21", "10:01") + 40_000).status).toEqual({ kind: "waiting", minutes: 1 })

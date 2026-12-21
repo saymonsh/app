@@ -141,7 +141,7 @@ export function RouteDetails({
           />
         ) : (
           !route.isCancelled && (
-            <button type="button" className="btn-primary self-start" onClick={() => storedRide.set({ route, left: -1 })}>
+            <button type="button" className="btn-primary self-start" onClick={() => storedRide.set({ route, left: null })}>
               <TrainFront className="size-5" aria-hidden="true" />
               {t("ride.start")}
             </button>

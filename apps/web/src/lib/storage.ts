@@ -82,7 +82,7 @@ const RIDE_KEY = "better-rail:ride"
  */
 export interface StoredRide {
   route: RouteItem
-  left: number
+  left: string | null
 }
 
 export const storedRide = {

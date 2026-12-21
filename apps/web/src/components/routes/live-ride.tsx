@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import { TrainFront, X } from "lucide-react"
 import type { RouteItem } from "@/lib/api/types"
-import { rideProgress, type RideStop } from "@/lib/ride"
+import { rideProgress, stopKey, type RideStop } from "@/lib/ride"
 import { formatClock, naiveNow, setServerClock, type NaiveTime } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
@@ -26,8 +26,8 @@ export function LiveRide({
 }: {
   route: RouteItem
   /** The last stop the rider was seen leaving, kept across refreshes (see `rideProgress`). */
-  left: number
-  onLeft: (left: number) => void
+  left: string | null
+  onLeft: (left: string) => void
   /** When the results were fetched; null when the trip is no longer in them. */
   updatedAt: number | null
   onStop: () => void
@@ -52,11 +52,11 @@ export function LiveRide({
 
   const ride = rideProgress(route, now, left)
   const { stops, status, train } = ride
-  // ponytail: kept as a stop index; a refresh that drops a stop before it (cancelled) moves it one stop on.
   const seen = stops.map((s) => s.state).lastIndexOf("passed")
+  const seenKey = seen > stops.findIndex((s) => stopKey(s) === left) ? stopKey(stops[seen]!) : null
   useEffect(() => {
-    if (seen > left) onLeft(seen)
-  }, [seen, left, onLeft])
+    if (seenKey) onLeft(seenKey)
+  }, [seenKey, onLeft])
   const stationName = (id: string) => stationNameById(id, locale) || t("ride.station", { id })
   const name = (stop: RideStop) => stationName(stop.stationId)
   const age = updatedAt === null ? 0 : Date.now() - updatedAt

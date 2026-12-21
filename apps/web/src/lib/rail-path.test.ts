@@ -84,5 +84,12 @@ describe("rail-path", () => {
       }) as unknown as Train
     const walk = { trains: [train(1, "3700", "4600", "10:00", "10:06"), train(2, "4900", "8600", "10:20", "10:40")] } as RouteItem
     expect(trainOnMap(rideProgress(walk, at("10:12")))!.track).toEqual([stationPoint("4600")!, stationPoint("4900")!])
+    // A change at one station: the leg into it is ridden, so it follows the track.
+    const change = {
+      trains: [train(1, "3700", "4600", "10:00", "10:06"), train(2, "4600", "680", "10:20", "10:40")],
+    } as RouteItem
+    const into = trainOnMap(rideProgress(change, at("10:03")))!.track
+    expect(into).toEqual(legPath("3700", "4600")!)
+    expect(into.length).toBeGreaterThan(2)
   })
 })

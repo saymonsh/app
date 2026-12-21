@@ -53,6 +53,13 @@ const travel = (trains: ApiTravel["trains"]): ApiTravel => ({
 })
 
 describe("formatTravels", () => {
+  test("a trip with a missing field or an empty time drops only itself", () => {
+    const good = travel([train(100, 3700, 680, "2026-09-05T08:24:00", "2026-09-05T09:00:00")])
+    const noStops = travel([train(101, 3700, 680, "2026-09-05T09:24:00", "2026-09-05T10:00:00", { stopStations: undefined })])
+    const noArrival = travel([train(102, 3700, 680, "2026-09-05T10:24:00", "", {})])
+    const routes = formatTravels([good, noStops, { ...noArrival, arrivalTime: "2026-09-05T11:00:00" }], "2026-09-05")
+    expect(routes.map((r) => r.id)).toEqual(["100"])
+  })
   test("normalises trains, flags exchanges and computes durations", () => {
     const routes = formatTravels(
       [

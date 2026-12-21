@@ -15,7 +15,7 @@ export default function RideMap({ ride }: { ride: Ride }) {
   const map = useRef<LeafletMap | null>(null)
   const train = useRef<CircleMarker | null>(null)
   // A walk between stations is drawn straight, so the train number is part of what the line is built from.
-  const trip = ride.stops.map((s) => `${s.stationId}:${s.trainNumber}`).join(",")
+  const trip = ride.stops.map((s) => `${s.stationId}:${s.walk ? 1 : 0}`).join(",")
   const at = useRef<LatLon | undefined>(undefined)
   at.current = trainOnMap(ride)?.at
 
@@ -30,8 +30,8 @@ export default function RideMap({ ride }: { ride: Ride }) {
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         }).addTo(m)
         const legs = trip.split(",").map((s) => {
-          const [stationId, number] = s.split(":")
-          return { stationId: stationId!, trainNumber: Number(number) }
+          const [stationId, walk] = s.split(":")
+          return { stationId: stationId!, walk: walk === "1" }
         })
         const line: LatLon[] = legs.slice(1).flatMap((leg, i) => rideLeg(legs[i]!, leg) ?? [])
         const stops = legs.map((leg) => stationPoint(leg.stationId)).filter((p): p is LatLon => !!p)

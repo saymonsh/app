@@ -79,15 +79,15 @@ export function pointAlong(line: LatLon[], fraction: number): LatLon {
   return line[line.length - 1]!
 }
 
-/** Where the train is on the map now, and the track it is on (empty when it stands at a station). */
-/** The line between two stops of a ride: along the track on one train, straight across a walk between two stations. */
-export function rideLeg(here: { stationId: string; trainNumber: number }, ahead: { stationId: string; trainNumber: number }) {
-  if (here.trainNumber === ahead.trainNumber) return legPath(here.stationId, ahead.stationId)
+/** The line between two stops of a ride: along the track, or straight across a walk between two stations. */
+export function rideLeg(here: { stationId: string }, ahead: { stationId: string; walk: boolean }) {
+  if (!ahead.walk) return legPath(here.stationId, ahead.stationId)
   const a = stationPoint(here.stationId),
     b = stationPoint(ahead.stationId)
   return a && b ? [a, b] : undefined
 }
 
+/** Where the train is on the map now, and the track it is on (empty when it stands at a station). */
 export function trainOnMap(ride: Ride): { at: LatLon; track: LatLon[] } | undefined {
   const { stop, fraction } = ride.train
   const here = ride.stops[stop],

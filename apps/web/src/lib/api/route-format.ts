@@ -106,9 +106,29 @@ export function findOvertakingRoute(route: RouteItem, others: RouteItem[]): Rout
 /** Hidden by the slow trains filter: much longer than a train around it, or beaten by a later one. */
 export const isSlowTrain = (route: RouteItem) => route.isMuchLonger || route.overtakenBy !== undefined
 
+/** A time the API sent that can be read; "" or null would read as a time long past. */
+const isTime = (value: unknown) => typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value)
+
+/** A trip with a field missing or a time that cannot be read is left out, so the rest of the day still shows. */
+const usable = (travel: ApiTravel) =>
+  isTime(travel.departureTime) &&
+  isTime(travel.arrivalTime) &&
+  Array.isArray(travel.trains) &&
+  travel.trains.every(
+    (train) =>
+      isTime(train.departureTime) &&
+      isTime(train.arrivalTime) &&
+      Array.isArray(train.routeStations) &&
+      Array.isArray(train.stopStations) &&
+      train.stopStations.every((stop) => isTime(stop.arrivalTime) && isTime(stop.departureTime)),
+  )
+
 export function formatTravels(travels: ApiTravel[], requestedDate: string): RouteItem[] {
   const routes: RouteItem[] = travels
-    .filter((travel) => travel.trains.length > 0 && belongsToRequestedDay(parseNaive(travel.departureTime), requestedDate))
+    .filter(
+      (travel) =>
+        usable(travel) && travel.trains.length > 0 && belongsToRequestedDay(parseNaive(travel.departureTime), requestedDate),
+    )
     .map((travel) => {
       const trains = travel.trains.map(formatTrain)
       const departureTime = parseNaive(travel.departureTime)

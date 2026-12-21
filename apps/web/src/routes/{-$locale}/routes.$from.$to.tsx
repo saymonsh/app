@@ -25,6 +25,7 @@ import { useNow } from "@/hooks/use-now"
 import { useScrollMemory } from "@/hooks/use-scroll-memory"
 import {
   addDays,
+  addMinutes,
   dateKey,
   daysBetween,
   parseNaive,
@@ -354,11 +355,17 @@ function RoutesPage() {
   const selectedDayIndex = search.day ? extraDayDates.indexOf(search.day) : -1
   const selectedDayQuery = selectedDayIndex >= 0 ? extraDayQueries[selectedDayIndex] : query
   const dayRoutes = selectedDayQuery?.data?.routes
-  const found = dayRoutes?.find((route) => route.id === search.trip)
-  // A ride in progress is followed by its planned start, not its id: a new train number gives the trip a new id.
-  // Gone from the latest results altogether, it carries on with what it last saw, and says so.
   const ride = useStoredRide()
-  const rideHere = !found && dayRoutes && ride && ride.route.id === search.trip ? ride.route : undefined
+  // Ids repeat every day: just past midnight, the new day's train with the ride's numbers is not the ride under way.
+  const underway =
+    ride && ride.route.id === search.trip && naiveNow() < addMinutes(ride.route.arrivalTime, ride.route.arrivalDelay)
+      ? ride.route
+      : undefined
+  const found = dayRoutes?.find((route) => route.id === search.trip && (!underway || sameTrip(route, underway)))
+  // A ride in progress is followed by its planned start, not its id: a new train number gives the trip a new id.
+  // Gone from the latest results, or with no results at all (no signal, server down), it carries on with what it
+  // last saw, and says so.
+  const rideHere = !found && ride && ride.route.id === search.trip ? ride.route : undefined
   const renamed = rideHere && dayRoutes?.find((route) => sameTrip(route, rideHere))
   const selected = found ?? renamed ?? rideHere
   useEffect(() => {
