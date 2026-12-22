@@ -29,6 +29,8 @@ test("waits out a lost network, but gives up on a part that is refused", async (
   const answers = [
     () => Promise.reject(new TypeError("offline")),
     () => new Response("", { status: 503 }),
+    () => new Response("", { status: 408 }),
+    () => new Response("", { status: 429 }),
     () => new Response("ok"),
   ]
   globalThis.fetch = (async () => answers.shift()!()) as unknown as typeof fetch

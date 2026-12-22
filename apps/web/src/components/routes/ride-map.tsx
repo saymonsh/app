@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import type { Map as LeafletMap, LayerGroup } from "leaflet"
+import type { Map as LeafletMap, LayerGroup, Point } from "leaflet"
 import "leaflet/dist/leaflet.css"
 import type { Ride } from "@/lib/ride"
 import { mapFile } from "@/lib/map-file"
@@ -16,6 +16,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
   // Near: the leg the train is on, close enough that stations a few hundred metres apart stand apart. Whole: the full trip.
   const [whole, setWhole] = useState(false)
   const [zoom, setZoom] = useState(0)
+  const [, setSize] = useState<Point>()
   const [failed, setFailed] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<{ m: LeafletMap; layer: LayerGroup; L: typeof import("leaflet") } | null>(null)
@@ -64,11 +65,21 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       .flatMap((s) => (s ? [stationPoint(s.stationId)] : []))
       .filter((p) => !!p)
     const points = whole || !near.length ? legs.flatMap((leg) => leg.line) : [...near, ...(legs[here]?.line ?? [])]
-    m.fitBounds(L.latLngBounds(points.length ? points : [[31.5, 34.9]]), {
-      paddingTopLeft: [20, 20],
-      paddingBottomRight: [20, 28],
-      maxZoom: 14,
-    })
+    const fit = (animate?: boolean) =>
+      m.fitBounds(L.latLngBounds(points.length ? points : [[31.5, 34.9]]), {
+        paddingTopLeft: [20, 20],
+        paddingBottomRight: [20, 28],
+        maxZoom: 14,
+        animate,
+      })
+    fit()
+    // The window changed size: fit at once, then draw again so the names are placed for the new size.
+    const onResize = () => {
+      fit(false)
+      setSize(m.getSize())
+    }
+    m.on("resize", onResize)
+    return () => void m.off("resize", onResize)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refit when the view or the train's leg changes, not on every update
   }, [map, whole, here, trip])
 
