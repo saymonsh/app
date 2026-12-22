@@ -35,6 +35,10 @@
 /stations/*
   Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
 
+# The background map in parts; a new map gets a new folder.
+/map/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # Universal links + Handoff with the iOS app. Apple fetches it without an extension, so the type has to be set here.
 /.well-known/apple-app-site-association
   Content-Type: application/json

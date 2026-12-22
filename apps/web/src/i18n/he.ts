@@ -147,6 +147,8 @@ export const he = {
   "ride.cancelled": "הרכבת בוטלה",
   "ride.station": "תחנה {id}",
   "ride.mapFailed": "המפה לא נטענה",
+  "ride.mapWhole": "כל הנסיעה",
+  "ride.mapNear": "קרוב לרכבת",
 
   "stations.stationTitle": "תחנת רכבת {station}",
 

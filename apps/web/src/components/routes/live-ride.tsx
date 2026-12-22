@@ -112,7 +112,11 @@ export function LiveRide({
         )
       )}
 
-      <ol className="flex flex-col">
+      <Suspense fallback={<div className="mt-3 h-44 lg:h-56" />}>
+        <RideMap ride={ride} dim={updatedAt === null || age > STALE_MS} cancelled={route.isCancelled} />
+      </Suspense>
+
+      <ol className="mt-2 flex flex-col">
         {stops.map((stop, i) => (
           <StopRow
             key={`${stop.stationId}-${i}`}
@@ -124,10 +128,6 @@ export function LiveRide({
           />
         ))}
       </ol>
-
-      <Suspense fallback={<div className="mt-3 h-72" />}>
-        <RideMap ride={ride} />
-      </Suspense>
 
       <p className="mt-2 text-[12px] text-muted">{t("ride.estimate")}</p>
     </section>

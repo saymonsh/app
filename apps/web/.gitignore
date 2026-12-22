@@ -5,5 +5,8 @@ dist
 .nitro
 # generated from packages/stations/images by scripts/build-station-images.ts
 public/stations
+# the background map and its parts, see scripts/build-map.ts
+.map
+public/map
 # local overrides for wrangler dev/preview (e.g. RAIL_API_BASE)
 .dev.vars

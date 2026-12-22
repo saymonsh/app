@@ -3,13 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun run build:images && vite dev --port 3000",
-    "build": "bun run build:images && vite build",
+    "dev": "bun run build:images && bun run build:map && vite dev --port 3000",
+    "build": "bun run build:images && bun run build:map && vite build",
     "preview": "vite preview",
     "deploy": "bun run build && wrangler deploy",
     "compile": "tsc --noEmit -p . --pretty",
     "test": "bun test",
-    "build:images": "bun run scripts/build-station-images.ts"
+    "build:images": "bun run scripts/build-station-images.ts",
+    "build:map": "bun run scripts/build-map.ts"
   },
   "dependencies": {
     "@better-rail/stations": "workspace:*",
@@ -24,6 +25,8 @@
     "jpeg-js": "0.4.4",
     "leaflet": "1.9.4",
     "lucide-react": "^1.0.0",
+    "pmtiles": "3.2.1",
+    "protomaps-leaflet": "5.1.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

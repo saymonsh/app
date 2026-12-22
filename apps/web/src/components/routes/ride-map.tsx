@@ -1,67 +1,151 @@
 import { useEffect, useRef, useState } from "react"
-import type { Map as LeafletMap, CircleMarker } from "leaflet"
+import type { Map as LeafletMap, LayerGroup } from "leaflet"
 import "leaflet/dist/leaflet.css"
 import type { Ride } from "@/lib/ride"
-import { rideLeg, stationPoint, trainOnMap, type LatLon } from "@/lib/rail-path"
-import { useT } from "@/i18n"
+import { mapFile } from "@/lib/map-file"
+import { rideLegs, stationPoint, trainOnMap } from "@/lib/rail-path"
+import { stationNameById } from "@/data/stations"
+import { useLocale, useT } from "@/i18n"
 
-// A plain test view of the ride on the map: the trip's track, its stops, and the train. The look is not decided yet.
+// A street map under the ride, in greys so the ride's line stands out. The map is our own file (lib/map-file.ts).
 // Leaflet touches window on import, so it loads in the browser only (the page is rendered on the server first).
 // Default export: live-ride.tsx loads this file (and Leaflet with it) only when a ride is open.
-export default function RideMap({ ride }: { ride: Ride }) {
+export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boolean; cancelled: boolean }) {
   const t = useT()
+  const locale = useLocale()
+  // Near: the leg the train is on, close enough that stations a few hundred metres apart stand apart. Whole: the full trip.
+  const [whole, setWhole] = useState(false)
+  const [zoom, setZoom] = useState(0)
   const [failed, setFailed] = useState(false)
   const box = useRef<HTMLDivElement>(null)
-  const map = useRef<LeafletMap | null>(null)
-  const train = useRef<CircleMarker | null>(null)
-  // A walk between stations is drawn straight, so whether a stop is reached on foot is part of what the line is built from.
-  const trip = ride.stops.map((s) => `${s.stationId}:${s.walk ? 1 : 0}`).join(",")
-  const at = useRef<LatLon | undefined>(undefined)
-  at.current = trainOnMap(ride)?.at
+  const [map, setMap] = useState<{ m: LeafletMap; layer: LayerGroup; L: typeof import("leaflet") } | null>(null)
+  const trip = ride.stops.map((s) => s.stationId).join(",")
 
   useEffect(() => {
     let gone = false
-    import("leaflet").then(
-      (L) => {
-        if (gone || !box.current) return
-        const m = L.map(box.current)
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 19,
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        }).addTo(m)
-        const legs = trip.split(",").map((s) => {
-          const [stationId, walk] = s.split(":")
-          return { stationId: stationId!, walk: walk === "1" }
-        })
-        const line: LatLon[] = legs.slice(1).flatMap((leg, i) => rideLeg(legs[i]!, leg) ?? [])
-        const stops = legs.map((leg) => stationPoint(leg.stationId)).filter((p): p is LatLon => !!p)
-        L.polyline(line.length ? line : stops, { color: "#2563eb", weight: 4 }).addTo(m)
-        for (const p of stops) L.circleMarker(p, { radius: 5, color: "#1e3a8a", fillColor: "#fff", fillOpacity: 1 }).addTo(m)
-        m.fitBounds(L.latLngBounds(line.length ? line : stops), { padding: [20, 20] })
-        train.current = L.circleMarker(at.current ?? stops[0] ?? [31.5, 34.9], {
-          radius: 8,
-          color: "#b91c1c",
-          fillColor: "#ef4444",
-          fillOpacity: 1,
-        }).addTo(m)
-        train.current.setStyle(at.current ? {} : { opacity: 0, fillOpacity: 0 })
-        map.current = m
-      },
-      () => !gone && setFailed(true),
-    )
+    let made: LeafletMap | undefined
+    Promise.all([import("leaflet"), import("pmtiles")])
+      .then(async ([L, { PMTiles }]) => {
+        // protomaps-leaflet looks for a global L, already when it loads.
+        Object.assign(window, { L: L.default ?? L })
+        return { L, PMTiles, leafletLayer: (await import("protomaps-leaflet")).leafletLayer }
+      })
+      .then(
+        ({ L, PMTiles, leafletLayer }) => {
+          if (gone || !box.current) return
+          made = L.map(box.current, { zoomControl: false, scrollWheelZoom: false, zoomSnap: 0.25, maxZoom: 17 })
+          leafletLayer({
+            url: new PMTiles(mapFile),
+            maxDataZoom: 14,
+            flavor: "light",
+            lang: locale,
+            attribution:
+              '<a href="https://protomaps.com">Protomaps</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+          }).addTo(made)
+          made.on("zoomend", () => setZoom(made!.getZoom()))
+          setMap({ m: made, layer: L.layerGroup().addTo(made), L })
+        },
+        () => !gone && setFailed(true),
+      )
     return () => {
       gone = true
-      map.current?.remove()
-      map.current = train.current = null
+      made?.remove()
+      setMap(null)
     }
-  }, [trip])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the map is made once per trip; the drawing below follows the ride
+  }, [trip, locale])
+
+  const here = ride.train.stop
+  useEffect(() => {
+    if (!map) return
+    const { L, m } = map
+    const legs = rideLegs(ride)
+    const near = [ride.stops[here], ride.stops[here + 1]]
+      .flatMap((s) => (s ? [stationPoint(s.stationId)] : []))
+      .filter((p) => !!p)
+    const points = whole || !near.length ? legs.flatMap((leg) => leg.line) : [...near, ...(legs[here]?.line ?? [])]
+    m.fitBounds(L.latLngBounds(points.length ? points : [[31.5, 34.9]]), {
+      paddingTopLeft: [20, 20],
+      paddingBottomRight: [20, 28],
+      maxZoom: 14,
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refit when the view or the train's leg changes, not on every update
+  }, [map, whole, here, trip])
 
   useEffect(() => {
-    // A station missing from the track data: no train on the map rather than one in the wrong place.
-    if (at.current) train.current?.setLatLng(at.current).setStyle({ opacity: 1, fillOpacity: 1 })
-    else train.current?.setStyle({ opacity: 0, fillOpacity: 0 })
+    if (!map) return
+    const { L, layer, m } = map
+    const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+    layer.clearLayers()
+    for (const leg of rideLegs(ride)) {
+      if (!leg.line.length) continue
+      const color = cancelled ? css("--color-danger") : leg.walk || leg.passed ? css("--color-line-strong") : css("--color-brand")
+      L.polyline(leg.line, {
+        color,
+        weight: leg.walk ? 3 : 5,
+        dashArray: leg.walk ? "1 7" : cancelled ? "8 6" : undefined,
+        lineCap: "round",
+      }).addTo(layer)
+    }
+    // Names only for the stations that matter to this trip: where it starts and ends, the changes, and the next stop.
+    // ponytail: a name that would sit on one already drawn is left out (pixel check at this zoom; redrawn on zoom).
+    const named: { x: number; y: number }[] = []
+    ride.stops.forEach((s, i) => {
+      const p = stationPoint(s.stationId)
+      if (!p) return
+      const big = i === 0 || i === ride.stops.length - 1 || s.isChange
+      const marker = L.circleMarker(p, {
+        radius: big ? 6 : 4,
+        color: css("--color-brand-strong"),
+        weight: 2,
+        fillColor: "#fff",
+        fillOpacity: 1,
+      }).addTo(layer)
+      if (!big && i !== here + 1) return
+      const { x, y } = m.latLngToContainerPoint(p)
+      // A name at the top edge, or down on the credit line, would be cut or covered: leave it out (the fit keeps 30px free below).
+      if (y < 14 || y > m.getSize().y - 24) return
+      if (named.some((n) => Math.abs(n.y - y) < 28 && Math.abs(n.x - x) < 150)) return
+      named.push({ x, y })
+      marker.bindTooltip(stationNameById(s.stationId, locale), {
+        permanent: true,
+        direction: x < m.getSize().x / 2 ? "right" : "left",
+        offset: [x < m.getSize().x / 2 ? 6 : -6, 0],
+        className: "ride-map-name",
+      })
+    })
+    const at = trainOnMap(ride)?.at
+    if (at)
+      L.circleMarker(at, {
+        radius: 9,
+        color: "#fff",
+        weight: 3,
+        fillColor: dim ? css("--color-muted") : css("--color-brand"),
+        fillOpacity: 1,
+        dashArray: dim ? "3 3" : undefined,
+      }).addTo(layer)
   })
 
   if (failed) return <p className="mt-3 text-[13px] text-muted">{t("ride.mapFailed")}</p>
-  return <div ref={box} dir="ltr" className="mt-3 h-72 w-full rounded-xl" />
+  return (
+    <div className="mt-3">
+      {/* The switch sits above the map, not on it, so it never covers a station name. */}
+      <div className="mb-1.5 flex justify-end">
+        <button
+          type="button"
+          aria-pressed={whole}
+          onClick={() => setWhole((w) => !w)}
+          className="rounded-full px-2 py-0.5 text-[13px] font-semibold text-brand-text hover:bg-brand/10"
+        >
+          {t(whole ? "ride.mapNear" : "ride.mapWhole")}
+        </button>
+      </div>
+      <div
+        ref={box}
+        dir="ltr"
+        data-zoom={zoom}
+        className="h-44 w-full overflow-hidden rounded-xl border border-line lg:h-56 [&_.leaflet-tile-pane]:opacity-70 [&_.leaflet-tile-pane]:grayscale [&_.ride-map-name]:rounded-md [&_.ride-map-name]:border-0 [&_.ride-map-name]:px-1.5 [&_.ride-map-name]:py-0.5 [&_.ride-map-name]:text-[12px] [&_.ride-map-name]:font-semibold [&_.ride-map-name]:shadow-sm [&_.ride-map-name]:before:hidden"
+      />
+    </div>
+  )
 }

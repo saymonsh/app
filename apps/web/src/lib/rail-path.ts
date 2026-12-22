@@ -100,3 +100,9 @@ export function trainOnMap(ride: Ride): { at: LatLon; track: LatLon[] } | undefi
   const track = rideLeg(here, ahead)
   return track && { at: pointAlong(track, fraction), track }
 }
+
+/** The ride's legs for drawing: the line, whether it is walked, and whether the train is already past it. */
+export const rideLegs = (ride: Ride) =>
+  ride.stops
+    .slice(1)
+    .map((ahead, i) => ({ line: rideLeg(ride.stops[i]!, ahead) ?? [], walk: ahead.walk, passed: i < ride.train.stop }))

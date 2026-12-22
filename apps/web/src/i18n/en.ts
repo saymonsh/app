@@ -151,6 +151,8 @@ export const en: Record<TranslationKey, string> = {
   "ride.cancelled": "The train was cancelled",
   "ride.station": "Station {id}",
   "ride.mapFailed": "The map did not load",
+  "ride.mapWhole": "Whole trip",
+  "ride.mapNear": "Near the train",
 
   "stations.stationTitle": "{station} train station",
 
