@@ -133,7 +133,6 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       <div className="mb-1.5 flex justify-end">
         <button
           type="button"
-          aria-pressed={whole}
           onClick={() => setWhole((w) => !w)}
           className="rounded-full px-2 py-0.5 text-[13px] font-semibold text-brand-text hover:bg-brand/10"
         >

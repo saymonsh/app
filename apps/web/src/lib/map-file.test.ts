@@ -24,7 +24,7 @@ test("reads the same bytes as the whole file, from only the parts it needs", asy
   }
 })
 
-test("waits out a lost network, but gives up on a part that does not exist", async () => {
+test("waits out a lost network, but gives up on a part that is refused", async () => {
   const real = globalThis.fetch
   const answers = [
     () => Promise.reject(new TypeError("offline")),
@@ -34,8 +34,10 @@ test("waits out a lost network, but gives up on a part that does not exist", asy
   globalThis.fetch = (async () => answers.shift()!()) as unknown as typeof fetch
   try {
     expect(new TextDecoder().decode(await fetchPart("/x", 1))).toBe("ok")
-    answers.push(() => new Response("", { status: 404 }))
-    await expect(fetchPart("/x", 1)).rejects.toThrow("no map part")
+    for (const status of [404, 403]) {
+      answers.push(() => new Response("", { status }))
+      await expect(fetchPart("/x", 1)).rejects.toThrow(`map part /x: ${status}`)
+    }
   } finally {
     globalThis.fetch = real
   }

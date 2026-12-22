@@ -20,11 +20,11 @@ export async function readParts(part: (n: number) => Promise<ArrayBuffer>, offse
 }
 
 // On a train the network comes and goes. pmtiles keeps a failed answer for good, so a part waits here until it arrives;
-// only "no such file" is a real failure.
+// only a refusal (4xx, such as "no such file") is a real failure.
 export async function fetchPart(url: string, wait = 5000): Promise<ArrayBuffer> {
   for (;;) {
     const res = await fetch(url).catch(() => null)
-    if (res?.status === 404) throw new Error(`no map part ${url}`)
+    if (res && res.status >= 400 && res.status < 500) throw new Error(`map part ${url}: ${res.status}`)
     const body = res?.ok ? await res.arrayBuffer().catch(() => null) : null
     if (body) return body
     await new Promise((r) => setTimeout(r, wait))
