@@ -33,6 +33,8 @@ type ZoomableMap = LeafletMap & {
   _moveStart(zoomChanged: boolean, noMoveStart: boolean): void
   _move(center: LatLng, zoom: number, data: { pinch: true; round: false }): void
   _moveEnd(zoomChanged: boolean): void
+  /** Ends a zoom animation at once; does nothing when none is running. */
+  _onZoomTransitionEnd(): void
 }
 
 // A street map under the ride, in greys so the ride's line stands out. The map is our own file (lib/map-file.ts).
@@ -42,7 +44,11 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
   const t = useT()
   const locale = useLocale()
   // Near: the map runs along with the train. Whole: the full trip.
-  const [whole, setWhole] = useState(false)
+  // A new object on every press, so that pressing the view already picked brings the map back to it.
+  const [view, setView] = useState({ whole: false })
+  const { whole } = view
+  /** The rider zoomed or dragged the map away from the picked view. */
+  const [moved, setMoved] = useState(false)
   const [zoom, setZoom] = useState(0)
   const [, setFar] = useState(false)
   const [, setSize] = useState<Point>()
@@ -97,10 +103,12 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
   useEffect(() => {
     if (!map) return
     const { L, m } = map
+    const { whole } = view
     // Near, zooming keeps the train in the middle; in the whole trip it goes to where the pointer is.
     m.options.touchZoom = m.options.doubleClickZoom = whole ? true : "center"
     if (!whole) {
-      // Held on the train by the effect below, so a finger on the map scrolls the page.
+      // Held on the train by the effect below. A mouse can drag the map off it; a finger scrolls the page.
+      if (matchMedia("(pointer: fine)").matches) return
       m.dragging.disable()
       return () => void m.dragging.enable()
     }
@@ -116,17 +124,19 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
     // The window changed size: fit at once, then draw again so the names are placed for the new size.
     const onResize = () => {
       fit()
+      setMoved(false)
       setSize(m.getSize())
     }
     m.on("resize", onResize)
     return () => void m.off("resize", onResize)
-  }, [map, whole, path])
+  }, [map, view, path])
 
   // The train itself: moved every frame along the track, with the map under it in the near view.
   const train = useRef<SVGSVGElement>(null)
   useEffect(() => {
     if (!map || !train.current) return
     const m = map.m as ZoomableMap
+    const { whole } = view
     const container = m.getContainer()
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches
     const svg = train.current
@@ -144,11 +154,13 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
     let drawn = ""
     let laid = ""
     let zooming = false
+    /** The map runs along with the train, until it is dragged. */
+    let held = !whole
 
     // Not latLngToLayerPoint, which rounds to whole pixels: at this pace the train would tick from one to the next.
     const pixels = (p: LatLon) => m.project(p).subtract(m.getPixelOrigin())
 
-    const draw = (time: number, follow = !whole) => {
+    const draw = (time: number, follow = held) => {
       const target = trainMeters(latest.current, path, Date.now() + skew)
       svg.style.display = target === undefined ? "none" : ""
       if (target === undefined) {
@@ -241,6 +253,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       const step = event.ctrlKey && Math.abs(turned) < 50 ? turned * 3 : turned
       goal = Math.min(m.getMaxZoom(), Math.max(m.getMinZoom(), (goal ?? m.getZoom()) - step / WHEEL_PX))
       const { x, y } = m.mouseEventToContainerPoint(event)
+      setMoved(true)
       anchor = { at: m.containerPointToLatLng([x, y]), x, y }
       if (still) zoomOn(Infinity)
     }
@@ -253,10 +266,10 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       const left = (goal - m.getZoom()) * Math.exp(-elapsed / WHEEL_MS)
       const done = Math.abs(left) < 0.005
       const next = done ? goal : goal - left
-      // Near, around the train; in the whole trip, around the pointer.
+      // Held on the train, around it; else around the pointer.
       const half = m.getSize().divideBy(2)
-      const at = whole || shown === undefined ? anchor.at : pathPart(path, shown, shown)[0]!
-      const off = whole || shown === undefined ? half.subtract([anchor.x, anchor.y]) : half.multiplyBy(0)
+      const at = !held || shown === undefined ? anchor.at : pathPart(path, shown, shown)[0]!
+      const off = !held || shown === undefined ? half.subtract([anchor.x, anchor.y]) : half.multiplyBy(0)
       m._move(m.unproject(m.project(at, next).add(off), next), next, { pinch: true, round: false })
       if (done) stopWheel()
     }
@@ -278,6 +291,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       goal = undefined
       wheeling = false
       zooming = true
+      setMoved(true)
       const corner = m.layerPointToLatLng([0, 0])
       const origin = m
         .project(event.center, event.zoom)
@@ -297,6 +311,12 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       svg.style.transform = ""
       draw(performance.now())
     }
+    const onDrag = () => {
+      held = false
+      m.options.doubleClickZoom = true
+      setMoved(true)
+    }
+    m.on("dragstart", onDrag)
     m.on("zoomstart", onZoomStart)
     m.on("zoomanim", onZoomAnim)
     m.on("zoom", onZoom)
@@ -319,7 +339,12 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       clearInterval(timer)
       window.removeEventListener("wheel", onAnyWheel, { capture: true })
       container.removeEventListener("wheel", onWheel)
-      stopWheel()
+      // Not on a map already removed. A zoom still running would otherwise land on top of the view picked next.
+      if (m.getPane("mapPane")) {
+        stopWheel()
+        m._onZoomTransitionEnd()
+      }
+      m.off("dragstart", onDrag)
       m.off("zoomstart", onZoomStart)
       m.off("zoomanim", onZoomAnim)
       m.off("zoom", onZoom)
@@ -327,7 +352,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       svg.style.transform = ""
       mapPane.style.translate = ""
     }
-  }, [map, whole, path])
+  }, [map, view, path])
 
   useEffect(() => {
     if (!map) return
@@ -370,17 +395,21 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
     <div className="mt-3">
       {/* The two views sit above the map, not on it, so they never cover a station name. */}
       <div className="mb-1.5 flex justify-end gap-1">
-        {([false, true] as const).map((view) => {
-          const name = t(view ? "ride.mapWhole" : "ride.mapNear")
-          const Icon = view ? MapIcon : LocateFixed
+        {([false, true] as const).map((toWhole) => {
+          const name = t(toWhole ? "ride.mapWhole" : "ride.mapNear")
+          const Icon = toWhole ? MapIcon : LocateFixed
+          const active = whole === toWhole && !moved
           return (
             <Tooltip key={name} label={name}>
               <button
                 type="button"
-                onClick={() => setWhole(view)}
-                aria-pressed={whole === view}
+                onClick={() => {
+                  setView({ whole: toWhole })
+                  setMoved(false)
+                }}
+                aria-pressed={active}
                 aria-label={name}
-                className={cn("icon-btn", whole === view && "bg-brand-soft text-brand-text")}
+                className={cn("icon-btn", active && "bg-brand-soft text-brand-text")}
               >
                 <Icon className="size-5" />
               </button>
@@ -408,7 +437,15 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
             <polyline
               key={i}
               data-part="leg"
-              stroke={`var(--color-${cancelled ? "danger" : leg.walk || leg.passed ? "line-strong" : "brand"})`}
+              stroke={
+                cancelled
+                  ? "var(--color-danger)"
+                  : leg.walk
+                    ? "var(--color-muted)"
+                    : leg.passed
+                      ? "color-mix(in srgb, var(--color-brand) 50%, white)"
+                      : "var(--color-brand)"
+              }
               strokeWidth={leg.walk || !whole ? 3 : 5}
               strokeDasharray={leg.walk ? "1 7" : cancelled ? "8 6" : undefined}
             />
