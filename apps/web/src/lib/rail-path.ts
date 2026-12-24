@@ -4,7 +4,7 @@ import type { NaiveTime } from "@/lib/time"
 
 // Where to draw the train on the map: on the track between its last stop and the next one, by the expected times from ride.ts.
 // Tracks come from scripts/build-rail-tracks.ts (© OpenStreetMap contributors, ODbL).
-// ponytail: between two stops the train speeds up, runs at one even speed and slows down; real speed limits are not known.
+// ponytail: between two stops the train speeds up, runs at one even speed and slows down; the line's speed limits are not known.
 
 export type LatLon = [number, number]
 
@@ -98,15 +98,32 @@ export function ridePath(ride: Ride): RidePath {
   return path
 }
 
-const RAMP_MS = 60_000
+/** A passenger train's usual speeding up and braking, in m/s². */
+const ACCEL = 0.5
+/** What a train does between two stations close together, in m/s (60 km/h). */
+const TOWN_SPEED = 60 / 3.6
+const MIN_STOP_MS = 40_000
+const MAX_STOP_MS = 120_000
 
-/** The share of the way covered after `t` of a leg that takes `total`: from standing, up to speed, and back to standing. */
-export function travelled(t: number, total: number): number {
+/** The share of the way covered after `t` of a leg of `way` metres that takes `total`: from standing, up to speed, and back to standing. */
+export function travelled(t: number, total: number, way: number): number {
   if (t <= 0) return 0
   if (t >= total) return 1
-  const ramp = Math.min(RAMP_MS, total / 3)
-  if (t > total / 2) return 1 - travelled(total - t, total)
+  if (t > total / 2) return 1 - travelled(total - t, total, way)
+  // The speed that covers the way in time with this acceleration; when none does, speed up to the middle.
+  const seconds = total / 1000
+  const spare = (ACCEL * seconds) ** 2 - 4 * ACCEL * way
+  const ramp = spare > 0 ? ((ACCEL * seconds - Math.sqrt(spare)) / 2 / ACCEL) * 1000 : total / 2
   return (t < ramp ? (t * t) / (2 * ramp) : t - ramp / 2) / (total - ramp)
+}
+
+/**
+ * How long the train stands at a stop the results give one time for (they leave out how long it stops there, so it
+ * would pass through without stopping, and crawl to the next). What a run at town speed leaves over, within reason.
+ */
+export function standing(total: number, way: number): number {
+  const run = (way / TOWN_SPEED + TOWN_SPEED / ACCEL) * 1000
+  return Math.min(Math.max(total - run, MIN_STOP_MS), MAX_STOP_MS, total / 3)
 }
 
 /** How far along the path the train is, in metres. Undefined on a stretch between stations that are not on the map. */
@@ -123,7 +140,8 @@ export function trainMeters(ride: Ride, path: RidePath, now: NaiveTime): number 
     way = path.stops[stop + 1]! - from
   // A walk between two stations goes at one pace.
   if (ahead.walk) return from + way * Math.min(1, Math.max(0, (now - start) / Math.max(1, total)))
-  return from + way * travelled(now - start, total)
+  const stands = stop > 0 && !here.isChange && reach(here) === start ? standing(total, way) : 0
+  return from + way * travelled(now - start - stands, total - stands, way)
 }
 
 /** The part of the path between two distances along it. */

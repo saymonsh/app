@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react"
-import { TrainFront, X } from "lucide-react"
+import { X } from "lucide-react"
 import type { RouteItem } from "@/lib/api/types"
 import { nextChange, rideProgress, stopKey, type RideStop } from "@/lib/ride"
-import { formatClock, naiveNow, setServerClock, type NaiveTime } from "@/lib/time"
+import { naiveNow, setServerClock } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
 import { cn } from "@/lib/cn"
@@ -16,11 +16,20 @@ function MapFailed() {
   return <p className="mt-3 text-[13px] text-muted">{useT()("ride.mapFailed")}</p>
 }
 
+/** Where the train is on the list of stops: at `from`, or `fraction` of the way from it to `to`. */
+export interface TrainPlace {
+  trainNumber: number
+  from: string
+  to: string | undefined
+  fraction: number
+}
+
 /** "I'm on this train": where the trip is now. The route itself refreshes every minute with the search results. */
 export function LiveRide({
   route,
   left,
   onLeft,
+  onTrain,
   updatedAt,
   onStop,
 }: {
@@ -28,6 +37,8 @@ export function LiveRide({
   /** The last stop the rider was seen leaving, kept across refreshes (see `rideProgress`). */
   left: string | null
   onLeft: (left: string) => void
+  /** Told where the train is, for the trip's list of stops to mark. */
+  onTrain: (place: TrainPlace) => void
   /** When the results were fetched; null when the trip is no longer in them. */
   updatedAt: number | null
   onStop: () => void
@@ -59,6 +70,10 @@ export function LiveRide({
   useEffect(() => {
     if (seenKey) onLeft(seenKey)
   }, [seenKey, onLeft])
+  const { stationId: from, trainNumber } = stops[train.stop]!
+  const to = stops[train.stop + 1]?.stationId
+  const { fraction } = train
+  useEffect(() => onTrain({ trainNumber, from, to, fraction }), [onTrain, trainNumber, from, to, fraction])
   const stationName = (id: string) => stationNameById(id, locale) || t("ride.station", { id })
   const name = (stop: RideStop) => stationName(stop.stationId)
   const age = updatedAt === null ? 0 : Date.now() - updatedAt
@@ -118,121 +133,7 @@ export function LiveRide({
         <RideMap ride={ride} dim={updatedAt === null || age > STALE_MS} cancelled={route.isCancelled} />
       </Suspense>
 
-      <ol className="mt-2 flex flex-col">
-        {stops.map((stop, i) => (
-          <StopRow
-            key={`${stop.stationId}-${i}`}
-            stop={stop}
-            name={name(stop)}
-            isLast={i === stops.length - 1}
-            boarding={i === 0}
-            train={train.stop === i ? train.fraction : null}
-          />
-        ))}
-      </ol>
-
       <p className="mt-2 text-[12px] text-muted">{t("ride.estimate")}</p>
     </section>
-  )
-}
-
-/** `train`: the train is on this row's stretch of line, 0 = at this stop, 1 = at the next. */
-function StopRow({
-  stop,
-  name,
-  isLast,
-  boarding,
-  train,
-}: {
-  stop: RideStop
-  name: string
-  isLast: boolean
-  boarding: boolean
-  train: number | null
-}) {
-  const t = useT()
-  const label = { passed: t("ride.passed"), current: t("ride.now"), next: t("ride.next"), upcoming: null }[stop.state]
-
-  return (
-    <li className={cn("relative flex items-center gap-3 py-1.5", stop.state === "passed" && "text-muted")}>
-      {/* Rail line between the dots */}
-      {!isLast && (
-        <span
-          className={cn("absolute start-[5px] top-1/2 h-full w-0.5", stop.state === "passed" ? "bg-brand" : "bg-line")}
-          aria-hidden="true"
-        />
-      )}
-      {/* ponytail: the stretch is drawn as this row's height; a taller next row (a change) puts the train a little early. */}
-      {train !== null && train > 0 && (
-        <span className="absolute start-[5px] top-1/2 w-0.5 bg-brand" style={{ height: `${train * 100}%` }} aria-hidden="true" />
-      )}
-      {train !== null && (
-        <TrainFront
-          className="absolute -start-1 z-10 size-5 -translate-y-1/2 rounded-full bg-surface p-0.5 text-brand-text"
-          style={{ top: `calc(50% + ${train * 100}%)` }}
-          aria-hidden="true"
-        />
-      )}
-      <span
-        className={cn(
-          "relative size-3 shrink-0 rounded-full border-2",
-          stop.state === "passed" && "border-brand bg-brand",
-          stop.state === "current" && "border-brand bg-brand ring-4 ring-brand/25",
-          stop.state === "next" && "border-brand bg-surface",
-          stop.state === "upcoming" && "border-line-strong bg-surface",
-        )}
-        aria-hidden="true"
-      />
-      <span className={cn("min-w-0 flex-1 truncate text-[15px]", stop.state === "current" && "font-bold")}>
-        {name}
-        {stop.isChange && <span className="ms-1 text-[13px] text-warning-text">⇄</span>}
-      </span>
-      {/* Where to get on: the first train and each change (the platform of the train leaving). Outside the name, which
-          gives way first on a narrow screen. */}
-      {(boarding || stop.isChange) && stop.departure !== null && (
-        <span className="shrink-0 text-[13px] text-muted">{t("details.platform", { platform: stop.platform })}</span>
-      )}
-      {label && (
-        <span className={cn("badge text-[12px]", stop.state === "passed" ? "bg-line/60" : "bg-brand-soft text-brand-text")}>
-          {label}
-        </span>
-      )}
-      <span className="tabular shrink-0 text-[14px]">
-        {/* A change shows both ends: getting in on one train, leaving on the next. */}
-        {stop.isChange && stop.arrival !== null && stop.departure !== null ? (
-          <span className="flex flex-col items-start leading-tight">
-            <span>
-              <span className="sr-only">{t("routes.arrival")} </span>
-              <Clock scheduled={stop.arrival} expected={stop.expectedArrival} />
-            </span>
-            <span>
-              <span className="sr-only">{t("routes.departure")} </span>
-              <Clock scheduled={stop.departure} expected={stop.expectedDeparture} danger={stop.missed} />
-            </span>
-          </span>
-        ) : (
-          <Clock scheduled={stop.departure ?? stop.arrival} expected={stop.expectedDeparture ?? stop.expectedArrival} />
-        )}
-      </span>
-    </li>
-  )
-}
-
-/** Expected time, with the timetable time struck through beside it when they differ. */
-function Clock({ scheduled, expected, danger }: { scheduled: NaiveTime | null; expected: NaiveTime | null; danger?: boolean }) {
-  const t = useT()
-  if (scheduled === null) return null
-  if (expected === null || expected === scheduled)
-    return <span className={cn(danger && "text-danger-text")}>{formatClock(scheduled)}</span>
-  return (
-    <>
-      <span
-        className={expected > scheduled ? "text-danger-text" : "text-success-text"}
-        title={t("ride.expected", { time: formatClock(expected) })}
-      >
-        {formatClock(expected)}
-      </span>{" "}
-      <s className="text-[12px] text-muted">{formatClock(scheduled)}</s>
-    </>
   )
 }

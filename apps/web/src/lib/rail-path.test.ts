@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { RouteItem, Train } from "@/lib/api/types"
 import { naiveFromParts } from "@/lib/time"
-import { legPath, meters, pathPart, ridePath, stationPoint, trainMeters, travelled } from "./rail-path"
+import { legPath, meters, pathPart, ridePath, standing, stationPoint, trainMeters, travelled } from "./rail-path"
 import { rideProgress } from "./ride"
 import tracks from "./rail-tracks.json"
 
@@ -52,7 +52,7 @@ describe("rail-path", () => {
   })
   test("a train starts and stops gently, and never goes back", () => {
     const total = 10 * 60_000
-    const steps = Array.from({ length: 601 }, (_, s) => travelled(s * 1000, total))
+    const steps = Array.from({ length: 601 }, (_, s) => travelled(s * 1000, total, 15_000))
     expect(steps[0]).toBe(0)
     expect(steps[600]).toBe(1)
     expect(steps[300]).toBeCloseTo(0.5)
@@ -62,6 +62,49 @@ describe("rail-path", () => {
     expect(speeds[599]!).toBeLessThan(speeds[300]! / 20)
     // No jerk where the speeding up ends and the slowing down starts.
     expect(Math.max(...speeds.slice(1).map((v, i) => Math.abs(v - speeds[i]!)))).toBeLessThan(speeds[300]! / 50)
+  })
+  test("speeds are those of a real train", () => {
+    const top = (way: number, minutes: number) => {
+      const total = minutes * 60_000
+      return (travelled(total / 2 + 500, total, way) - travelled(total / 2 - 500, total, way)) * way * 3.6
+    }
+    // Jerusalem to the airport, 43 km in 20 minutes: 129 km/h on average.
+    expect(top(42_900, 20)).toBeGreaterThan(130)
+    expect(top(42_900, 20)).toBeLessThan(160)
+    // From standing, half a metre a second faster each second.
+    expect(travelled(10_000, 20 * 60_000, 42_900) * 42_900).toBeCloseTo(25)
+    // HaHagana to HaShalom, 2.4 km in 5 minutes: it stands a third of them, and does not crawl.
+    expect(standing(5 * 60_000, 2400)).toBe(100_000)
+    expect(top(2400, 5 - 100 / 60)).toBeGreaterThan(45)
+    // A long run leaves nothing over: a short stop.
+    expect(standing(20 * 60_000, 42_900)).toBe(40_000)
+    // Too far for the time at this acceleration: still from end to end.
+    expect(travelled(30_000, 60_000, 5000)).toBeCloseTo(0.5)
+  })
+  test("a train stands at a stop that has one time, and starts at once where it has two", () => {
+    const via = (arrival: string, departure: string) =>
+      ({
+        trains: [
+          {
+            trainNumber: 1,
+            originStationId: "8600",
+            destinationStationId: "3700",
+            departureTime: at("10:00"),
+            arrivalTime: at("10:20"),
+            originPlatform: 1,
+            destinationPlatform: 2,
+            delay: 0,
+            stopStations: [{ stationId: "4900", arrivalTime: at(arrival), departureTime: at(departure), platform: 1 }],
+          },
+        ],
+      }) as unknown as RouteItem
+    const moved = (route: RouteItem) => {
+      const ride = rideProgress(route, at("10:13") + 30_000)
+      const path = ridePath(ride)
+      return trainMeters(ride, path, at("10:13") + 30_000)! - path.stops[1]!
+    }
+    expect(moved(via("10:13", "10:13"))).toBe(0)
+    expect(moved(via("10:11", "10:13"))).toBeGreaterThan(0)
   })
   test("the train is at the station, then on the track between stations", () => {
     const train = (n: number, from: string, to: string, dep: string, arr: string) =>
