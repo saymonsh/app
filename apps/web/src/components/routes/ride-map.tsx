@@ -9,14 +9,19 @@ import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
 import { cn } from "@/lib/cn"
 
-/** Close enough to see the train move: about 4 m a pixel. */
-const FOLLOW_ZOOM = 15
-/** The train is drawn at about its real length, but never shorter than this many pixels. */
-const TRAIN_M = 200
-const TRAIN_PX = 30
-const CARS = 3
-/** Further out than this the train is a dot, and only the main stations have their names. */
-const TRAIN_MIN_ZOOM = 13
+/** Close enough to see the train move: about 2 m a pixel. */
+const FOLLOW_ZOOM = 16
+/**
+ * The train is drawn to the map's scale: a six-car Siemens Desiro HC of Israel Railways, 157 m long and 2.82 m wide.
+ * ponytail: every train is drawn as this one; the results do not say which train runs.
+ */
+const TRAIN_M = 157
+const TRAIN_WIDTH_M = 2.82
+const CARS = 6
+/** To scale the width would be under a pixel or two until zoomed all the way in: never thinner than this. */
+const TRAIN_MIN_PX = 4
+/** Further out than this the train is too short to make out: a dot, and only the main stations have their names. */
+const TRAIN_MIN_ZOOM = 14.5
 /** How fast the train on screen closes in on a position that jumped (a new delay). */
 const GLIDE_MS = 500
 
@@ -52,7 +57,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       .then(
         ({ L, PMTiles, leafletLayer }) => {
           if (gone || !box.current) return
-          made = L.map(box.current, { zoomControl: false, zoomSnap: 0.25, minZoom: 7, maxZoom: 17 })
+          made = L.map(box.current, { zoomControl: false, zoomSnap: 0.25, minZoom: 7, maxZoom: 18 })
           leafletLayer({
             url: new PMTiles(mapFile),
             maxDataZoom: 14,
@@ -187,22 +192,24 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       }
 
       const perPixel = (40075016 * Math.cos((m.getCenter().lat * Math.PI) / 180)) / 2 ** (m.getZoom() + 8)
-      const size = Math.min(Math.max(TRAIN_M, TRAIN_PX * perPixel), path.at.at(-1) ?? 0)
+      const size = Math.min(TRAIN_M, path.at.at(-1) ?? 0)
       const back = Math.min(Math.max(0, shown - size / 2), (path.at.at(-1) ?? 0) - size)
       const points = (from: number, to: number) => list(pathPart(path, from, to))
       const { stops, train: position, status } = latest.current
-      // A dot in the whole trip and zoomed far out, where a train would be as long as a town; also on foot between stations.
+      // A dot in the whole trip and zoomed far out, where the train is too small to see; also on foot between stations.
       const asDot = whole || m.getZoom() < TRAIN_MIN_ZOOM || (status.kind === "moving" && !!stops[position.stop + 1]?.walk)
       dot!.style.display = asDot ? "" : "none"
       dot!.setAttribute("cx", String(middle.x))
       dot!.setAttribute("cy", String(middle.y))
       casing!.style.display = asDot ? "none" : ""
-      // The round ends of a stroke reach half its width past the line: 3 px a car, and 1 px between cars.
-      const inset = 4 * perPixel
-      casing!.setAttribute("points", points(back + inset, back + size - inset))
+      const width = Math.max(TRAIN_WIDTH_M / perPixel, TRAIN_MIN_PX)
+      casing!.setAttribute("stroke-width", String(width + 3))
+      casing!.setAttribute("points", points(back - 1.5 * perPixel, back + size + 1.5 * perPixel))
       cars.forEach((car, i) => {
         car.style.display = asDot ? "none" : ""
-        car.setAttribute("points", points(back + (size * i) / CARS + inset, back + (size * (i + 1)) / CARS - inset))
+        car.setAttribute("stroke-width", String(width))
+        // A pixel between the cars.
+        car.setAttribute("points", points(back + (size * i) / CARS + perPixel / 2, back + (size * (i + 1)) / CARS - perPixel / 2))
       })
     }
 
@@ -328,7 +335,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
               key={i}
               data-part="leg"
               stroke={`var(--color-${cancelled ? "danger" : leg.walk || leg.passed ? "line-strong" : "brand"})`}
-              strokeWidth={leg.walk ? 3 : 5}
+              strokeWidth={leg.walk || !whole ? 3 : 5}
               strokeDasharray={leg.walk ? "1 7" : cancelled ? "8 6" : undefined}
             />
           ))}
@@ -342,9 +349,9 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
               strokeWidth="2"
             />
           ))}
-          <polyline data-part="casing" stroke="#fff" strokeWidth="11" />
+          <polyline data-part="casing" stroke="#fff" strokeLinecap="butt" />
           {Array.from({ length: CARS }, (_, i) => (
-            <polyline key={i} data-part="car" stroke="currentColor" strokeWidth="7" />
+            <polyline key={i} data-part="car" stroke="currentColor" strokeLinecap="butt" />
           ))}
           <circle data-part="dot" r="7" fill="currentColor" stroke="#fff" strokeWidth="3" />
         </svg>
