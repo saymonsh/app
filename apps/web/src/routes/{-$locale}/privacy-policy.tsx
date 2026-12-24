@@ -55,20 +55,36 @@ function PrivacyPage() {
         </p>
         <h2 className="site-page-content-subtitle">Jerusalem travel vouchers</h2>
         <p className="site-page-content-text">
-          When you order a travel voucher for Jerusalem – Yitzhak Navon station, your phone number, the verification code and the
-          trip details (train number, date, stations and number of passengers) are sent directly from your device to Israel
-          Railways, and don't pass through our servers. Israel Railways texts you the verification code and the voucher, and
-          handles these details under its own privacy policy.
+          To order a travel voucher for Jerusalem – Yitzhak Navon station, your phone number, the verification code and the trip
+          details (train number, date, stations and number of passengers) are sent to Israel Railways. Israel Railways texts you
+          the verification code and the voucher, and handles these details under its own privacy policy.
         </p>
         <p className="site-page-content-text">
-          The voucher and the last phone number you entered are saved on your device only, to show the voucher and prefill the
-          number next time. The voucher is deleted from your device the next time you open the app, starting a day after the ride.
-          Your phone number and verification code are not collected by PostHog or Sentry, and are hidden in session replays.
+          <strong>In the mobile app</strong>, these details are sent directly from your device to Israel Railways, and don't pass
+          through our servers.
         </p>
         <p className="site-page-content-text">
-          When you view a route through Yitzhak Navon, the app checks with Israel Railways whether vouchers are left for the
-          train. These requests contain no identifying information, except in the few minutes after you verify your phone number,
-          when they include your Israel Railways sign-in details.
+          <strong>On the website</strong>, these details, and the voucher number Israel Railways sends back, pass through our
+          servers on their way. Our servers only pass them on, and don't store them or write them to logs. After you verify your
+          phone number, your Israel Railways sign-in details are kept in a cookie in your browser for up to five minutes, and our
+          servers use them only to complete the order.
+        </p>
+        <p className="site-page-content-text">
+          The voucher and the last phone number you entered are saved only on your device (on the website, in your browser), to
+          show the voucher and prefill the number next time. Starting a day after the ride, the app deletes the voucher the next
+          time you open it. The website stops showing the voucher a day after the ride, and deletes it from your browser the next
+          time you order or remove a voucher. You can also delete the voucher and the phone number by clearing the website's data
+          in your browser.
+        </p>
+        <p className="site-page-content-text">
+          Your phone number and verification code are not collected by PostHog or Sentry, and are hidden in the app's session
+          replays.
+        </p>
+        <p className="site-page-content-text">
+          When you view a route through Yitzhak Navon, we check with Israel Railways whether vouchers are left for the train. On
+          the website, our servers send this request, with the travel date only. In the app, your device sends it directly, and it
+          contains no identifying information, except in the few minutes after you verify your phone number, when it includes your
+          Israel Railways sign-in details.
         </p>
         <h2 className="site-page-content-subtitle">Where our data comes from</h2>
         <p className="site-page-content-text">
@@ -84,7 +100,7 @@ function PrivacyPage() {
         <p className="site-page-content-text">
           We don't store your searches. On the website, your recent searches are kept only in your own browser.
         </p>
-        <p className="site-page-content-last-updated">Last updated on November 27th, 2026</p>
+        <p className="site-page-content-last-updated">Last updated on December 24th, 2026</p>
       </ContentPage>
     )
   }
@@ -114,31 +130,40 @@ function PrivacyPage() {
       <h2 className="site-page-content-subtitle">שוברי נסיעה לירושלים</h2>
       <p className="site-page-content-text">
         בהזמנת שובר נסיעה לתחנת ירושלים – יצחק נבון, מספר הטלפון, קוד האימות ופרטי הנסיעה (מספר הרכבת, התאריך, התחנות ומספר
-        הנוסעים) נשלחים ישירות מהמכשיר שלך לרכבת ישראל, ואינם עוברים דרך השרתים שלנו. רכבת ישראל שולחת את קוד האימות ואת השובר
-        ב-SMS, ומעבדת את הפרטים בהתאם למדיניות הפרטיות שלה.
+        הנוסעים) נשלחים לרכבת ישראל. רכבת ישראל שולחת את קוד האימות ואת השובר ב-SMS, ומעבדת את הפרטים בהתאם למדיניות הפרטיות שלה.
       </p>
       <p className="site-page-content-text">
-        השובר ומספר הטלפון האחרון שהזנת נשמרים במכשיר שלך בלבד, כדי להציג את השובר ולמלא את המספר מראש בפעם הבאה. השובר נמחק
-        מהמכשיר בפתיחה הבאה של האפליקציה, החל מיום לאחר הנסיעה. מספר הטלפון וקוד האימות אינם נאספים ב-PostHog וב-Sentry, ומוסתרים
-        בהקלטות המסך.
+        <strong>באפליקציה</strong>, הפרטים נשלחים ישירות מהמכשיר שלך לרכבת ישראל, ואינם עוברים דרך השרתים שלנו.
       </p>
       <p className="site-page-content-text">
-        בצפייה במסלול שעובר בתחנת יצחק נבון, האפליקציה בודקת מול רכבת ישראל אם נותרו שוברים לרכבת. בקשות אלה אינן כוללות מידע
-        מזהה, למעט בדקות שלאחר אימות מספר הטלפון, שבהן הן כוללות את פרטי ההתחברות שלך לרכבת ישראל.
+        <strong>באתר</strong>, הפרטים, וכן מספר השובר שרכבת ישראל מחזירה, עוברים דרך השרתים שלנו. השרתים שלנו רק מעבירים אותם
+        הלאה, ואינם שומרים אותם או רושמים אותם ביומני השרת (לוגים). לאחר אימות מספר הטלפון, פרטי ההתחברות שלך לרכבת ישראל נשמרים
+        בעוגייה בדפדפן שלך למשך חמש דקות לכל היותר, והשרתים שלנו משתמשים בהם רק כדי להשלים את ההזמנה.
+      </p>
+      <p className="site-page-content-text">
+        השובר ומספר הטלפון האחרון שהזנת נשמרים רק במכשיר שלך (באתר – בדפדפן), כדי להציג את השובר ולמלא את המספר מראש בפעם הבאה.
+        באפליקציה, השובר נמחק בפתיחה הבאה שלה, החל מיום לאחר הנסיעה. באתר, השובר מפסיק להופיע יום לאחר הנסיעה, ונמחק מהדפדפן בפעם
+        הבאה שמזמינים או מסירים שובר. אפשר למחוק את השובר ואת מספר הטלפון גם באמצעות ניקוי נתוני האתר בדפדפן.
+      </p>
+      <p className="site-page-content-text">
+        מספר הטלפון וקוד האימות אינם נאספים ב-PostHog וב-Sentry, ומוסתרים בהקלטות המסך של האפליקציה.
+      </p>
+      <p className="site-page-content-text">
+        בצפייה במסלול שעובר בתחנת יצחק נבון, אנחנו בודקים מול רכבת ישראל אם נותרו שוברים לרכבת. באתר, הבקשה נשלחת מהשרתים שלנו
+        וכוללת רק את תאריך הנסיעה. באפליקציה, הבקשה נשלחת ישירות מהמכשיר שלך ואינה כוללת מידע מזהה, למעט בדקות שלאחר אימות מספר
+        הטלפון, שבהן היא כוללת את פרטי ההתחברות שלך לרכבת ישראל.
       </p>
       <h2 className="site-page-content-subtitle">מקורות המידע</h2>
       <p className="site-page-content-text">
         לוחות הזמנים, מסלולי הנסיעה והמידע בזמן אמת על עיכובים, ביטולים ושינויי רציף מתקבלים מרכבת ישראל.
       </p>
       <p className="site-page-content-text">
-        בחיפוש באפליקציה או באתר, השרתים שלנו מבקשים מרכבת ישראל את הרכבות במסלול, ושולחים לה את תחנות המוצא והיעד, התאריך
-        והשעה. הבקשה נשלחת מהשרתים שלנו ולא מהמכשיר שלך, ואינה כוללת מידע מזהה. במהלך נסיעה ב-Better Rail Live, השרתים שלנו
-        שולחים לרכבת ישראל את אותם פרטי מסלול כדי לעדכן את הנסיעה.
+        בחיפוש באפליקציה או באתר, השרתים שלנו מבקשים מרכבת ישראל את הרכבות במסלול, ושולחים לה את תחנות המוצא והיעד, התאריך והשעה.
+        הבקשה נשלחת מהשרתים שלנו ולא מהמכשיר שלך, ואינה כוללת מידע מזהה. במהלך נסיעה ב-Better Rail Live, השרתים שלנו שולחים לרכבת
+        ישראל את אותם פרטי מסלול כדי לעדכן את הנסיעה.
       </p>
-      <p className="site-page-content-text">
-        איננו שומרים את החיפושים שלך. באתר, החיפושים האחרונים נשמרים בדפדפן שלכם בלבד.
-      </p>
-      <p className="site-page-content-last-updated">עודכן לאחרונה ב-27 בנובמבר 2026</p>
+      <p className="site-page-content-text">איננו שומרים את החיפושים שלך. באתר, החיפושים האחרונים נשמרים בדפדפן שלכם בלבד.</p>
+      <p className="site-page-content-last-updated">עודכן לאחרונה ב-24 בדצמבר 2026</p>
     </ContentPage>
   )
 }
