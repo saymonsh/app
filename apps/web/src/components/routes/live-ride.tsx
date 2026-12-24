@@ -31,6 +31,7 @@ export function LiveRide({
   onLeft,
   onTrain,
   updatedAt,
+  refreshing,
   onStop,
 }: {
   route: RouteItem
@@ -41,6 +42,8 @@ export function LiveRide({
   onTrain: (place: TrainPlace) => void
   /** When the results were fetched; null when the trip is no longer in them. */
   updatedAt: number | null
+  /** Newer results are on their way: back in a tab left for a while, nothing is said of the old ones until these are in. */
+  refreshing: boolean
   onStop: () => void
 }) {
   const t = useT()
@@ -81,6 +84,7 @@ export function LiveRide({
   const stationName = (id: string) => stationNameById(id, locale) || t("ride.station", { id })
   const name = (stop: RideStop) => stationName(stop.stationId)
   const age = updatedAt === null ? 0 : Date.now() - updatedAt
+  const stale = age > STALE_MS && !refreshing
   const endsEarly = route.trains.filter((tr) => tr.isLastStopChanged)
   const last = stops[stops.length - 1]
 
@@ -128,9 +132,7 @@ export function LiveRide({
       {updatedAt === null ? (
         <p className="mt-2 text-[14px] text-warning-text">{t("ride.lost")}</p>
       ) : (
-        age > STALE_MS && (
-          <p className="mt-2 text-[14px] text-warning-text">{t("ride.stale", { minutes: Math.floor(age / 60_000) })}</p>
-        )
+        stale && <p className="mt-2 text-[14px] text-warning-text">{t("ride.stale", { minutes: Math.floor(age / 60_000) })}</p>
       )}
 
       <Suspense fallback={<div className="mt-3 h-44 lg:h-56" />}>
@@ -138,7 +140,7 @@ export function LiveRide({
           ride={ride}
           awaited={awaited}
           train={route.trains.find((tr) => tr.trainNumber === trainNumber)}
-          dim={updatedAt === null || age > STALE_MS}
+          dim={updatedAt === null || stale}
           cancelled={route.isCancelled}
         />
       </Suspense>

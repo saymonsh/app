@@ -122,6 +122,8 @@ export interface RoutesSearch {
   /** `HH:mm` */
   hour: string
   hideSlowTrains?: boolean
+  /** Results for this search are already on screen: it may take its time. */
+  refresh?: boolean
 }
 
 export interface RoutesResult {

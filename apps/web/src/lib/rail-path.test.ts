@@ -1,7 +1,18 @@
 import { describe, expect, test } from "bun:test"
 import type { RouteItem, Train } from "@/lib/api/types"
 import { naiveFromParts } from "@/lib/time"
-import { legPath, meters, pathPart, restOfRun, ridePath, standing, stationPoint, trainMeters, travelled } from "./rail-path"
+import {
+  easeTrain,
+  legPath,
+  meters,
+  pathPart,
+  restOfRun,
+  ridePath,
+  standing,
+  stationPoint,
+  trainMeters,
+  travelled,
+} from "./rail-path"
 import { awaitedRide, rideProgress } from "./ride"
 import tracks from "./rail-tracks.json"
 import { cleanTracks, turn, type Tracks } from "../../scripts/clean-rail-tracks"
@@ -251,6 +262,42 @@ describe("rail-path", () => {
     // Ends early: at a stop past the rider's, and at one before it.
     expect(restOfRun(train("4900"))[1]!.at(-1)).toEqual(stationPoint("4900"))
     expect(restOfRun(train("3500"))).toHaveLength(1)
+  })
+})
+
+describe("a new delay", () => {
+  /** A train at 25 m/s whose place is put `jump` metres off, drawn 60 times a second: its speeds, and when it is in place. */
+  const run = (jump: number) => {
+    let shown = 0
+    let aimed = 0
+    const speeds: number[] = []
+    for (let i = 1; i < 60 * 1200; i++) {
+      const target = (i * 25) / 60 + jump
+      const next = easeTrain(shown, target, aimed, 1 / 60)
+      speeds.push((next - shown) * 60)
+      shown = next
+      aimed = target
+      if (Math.abs(target - shown) < 1) return { speeds, seconds: i / 60 }
+    }
+    return { speeds, seconds: Infinity }
+  }
+  test("the train makes up for it at a train's speed, and never goes back", () => {
+    const late = run(-1500)
+    expect(Math.min(...late.speeds)).toBeGreaterThanOrEqual(0)
+    expect(Math.min(...late.speeds.slice(1))).toBeGreaterThan(9)
+    expect(Math.max(...late.speeds)).toBeLessThan(26)
+    expect(late.seconds).toBeLessThan(120)
+    const early = run(1500)
+    expect(Math.min(...early.speeds)).toBeGreaterThanOrEqual(24.9)
+    expect(Math.max(...early.speeds)).toBeLessThan(45)
+    expect(early.seconds).toBeLessThan(180)
+  })
+  test("in place it stays in place; very far off it is put there at once", () => {
+    expect(easeTrain(100, 100.4, 100, 1 / 60)).toBeCloseTo(100.4)
+    expect(easeTrain(100, 100, 100, 1 / 60)).toBe(100)
+    expect(easeTrain(20_000, 100, 20_000, 1 / 60)).toBe(100)
+    // Back from a tab that was asleep for ten minutes.
+    expect(easeTrain(100, 9000, 100, 600)).toBe(9000)
   })
 })
 

@@ -144,6 +144,26 @@ export function trainMeters(ride: Ride, path: RidePath, now: NaiveTime): number 
   return from + way * travelled(now - start - stands, total - stands, way)
 }
 
+/** The fastest a train is drawn when it makes up for a new delay, in m/s (160 km/h). */
+const TOP_SPEED = 160 / 3.6
+/** Further off than this it is put in its place at once: easing there would take many minutes. */
+const FAR_OFF_M = 10_000
+
+/**
+ * Where to draw a train that was drawn at `shown`, when by the latest delay it is at `target`, having been at `before`
+ * `seconds` ago. A new delay moves the target at once; the train gets there the way a train would. Behind, it runs
+ * faster; ahead, it slows down until the target catches up. It never goes back.
+ */
+export function easeTrain(shown: number, target: number, before: number, seconds: number): number {
+  const gap = target - shown
+  if (Math.abs(gap) > FAR_OFF_M) return target
+  // How far the train itself went, without a jump of the target.
+  const ran = Math.min(Math.max(0, target - before), TOP_SPEED * seconds)
+  if (gap < 0) return shown + ran * 0.4
+  const extra = Math.min(15, gap / 4) * seconds
+  return Math.min(target, shown + Math.max(ran, Math.min(ran + extra, TOP_SPEED * seconds)))
+}
+
 /** The part of the path between two distances along it. */
 export function pathPart({ line, at }: RidePath, from: number, to: number): LatLon[] {
   const point = (m: number): LatLon => {

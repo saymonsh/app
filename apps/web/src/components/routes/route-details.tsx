@@ -35,11 +35,14 @@ export function RouteDetails({
   destinationId,
   shareUrl,
   updatedAt,
+  refreshing,
   className,
 }: {
   route: RouteItem
   /** When the results this trip comes from were fetched; null when the trip is a ride no longer in them. */
   updatedAt: number | null
+  /** Newer results are on their way */
+  refreshing: boolean
   originId: string
   destinationId: string
   shareUrl: string
@@ -139,6 +142,7 @@ export function RouteDetails({
             onLeft={(left) => storedRide.set({ route, left })}
             onTrain={setPlace}
             updatedAt={updatedAt}
+            refreshing={refreshing}
             onStop={() => storedRide.set(null)}
           />
         ) : (

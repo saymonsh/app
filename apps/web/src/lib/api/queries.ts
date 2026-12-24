@@ -3,7 +3,19 @@ import { findRoutes, apiHourFor } from "./find-routes"
 import { dateKey, naiveNow } from "@/lib/time"
 import type { RoutesSearch } from "./types"
 
-export const ROUTES_REFETCH_INTERVAL_MS = 60_000
+const REFETCH_INTERVAL_MS = 60_000
+/** After a refresh that failed, during a ride: its position is only as good as the last delay. */
+const FAILED_REFETCH_INTERVAL_MS = 15_000
+
+/**
+ * How results on screen are kept fresh. During a ride also while the tab is in the background: else the rider comes back
+ * to a position from when they left, which is then put right in front of them.
+ */
+export const routesRefresh = (riding: boolean) => ({
+  refetchInterval: (query: { state: { status: string } }) =>
+    riding && query.state.status === "error" ? FAILED_REFETCH_INTERVAL_MS : REFETCH_INTERVAL_MS,
+  refetchIntervalInBackground: riding,
+})
 /** Today's timetable carries live delays and platforms, so it goes stale quickly; a later day's changes by the hour. */
 const TODAY_STALE_MS = 30_000
 const FUTURE_STALE_MS = 10 * 60_000
@@ -19,7 +31,8 @@ export function routesQueryOptions(search: RoutesSearch) {
       normalized.hour,
       normalized.hideSlowTrains,
     ],
-    queryFn: () => findRoutes({ data: normalized }),
+    queryFn: ({ client, queryKey }) =>
+      findRoutes({ data: { ...normalized, refresh: client.getQueryData(queryKey) !== undefined } }),
     staleTime: normalized.date === dateKey(naiveNow()) ? TODAY_STALE_MS : FUTURE_STALE_MS,
     gcTime: 30 * 60_000,
     // One more go in the browser; on the server the page is waiting, and it renders its own retry button.

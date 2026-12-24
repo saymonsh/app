@@ -5,7 +5,17 @@ import "leaflet/dist/leaflet.css"
 import type { Train } from "@/lib/api/types"
 import type { Ride } from "@/lib/ride"
 import { mapFile } from "@/lib/map-file"
-import { pathPart, restOfRun, rideLegs, ridePath, stationPoint, trainMeters, type LatLon, type RidePath } from "@/lib/rail-path"
+import {
+  easeTrain,
+  pathPart,
+  restOfRun,
+  rideLegs,
+  ridePath,
+  stationPoint,
+  trainMeters,
+  type LatLon,
+  type RidePath,
+} from "@/lib/rail-path"
 import { naiveSkew } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
@@ -28,8 +38,6 @@ const BEHIND = "color-mix(in srgb, var(--color-brand) 50%, white)"
 const WHEEL_PX = 120
 /** How fast the map closes in on the zoom the wheel asked for. */
 const WHEEL_MS = 80
-/** How fast the train on screen closes in on a position that jumped (a new delay). */
-const GLIDE_MS = 500
 
 /** What Leaflet's own pinch zoom moves the map with: any zoom, drawn at once, keeping the tiles. */
 type ZoomableMap = LeafletMap & {
@@ -139,7 +147,8 @@ export default function RideMap({
   /** What a framed view holds: the trip in the whole view, and the way from the awaited train, wherever it is now, to the rider. */
   const inFrame = () => {
     const wait = latestAwaited.current
-    const from = wait && trainMeters(wait.ride, wait.path, Date.now() + naiveSkew())
+    const { shown, on } = lastDrawn.current
+    const from = wait && (on === wait.path ? shown : trainMeters(wait.ride, wait.path, Date.now() + naiveSkew()))
     const coming = wait && from !== undefined ? pathPart(wait.path, from, wait.path.stops.at(-2)!) : []
     const at = trainMeters(ride, path, Date.now() + naiveSkew())
     const trip = whole ? path.line : at === undefined ? [] : pathPart(path, at, at)
@@ -191,6 +200,7 @@ export default function RideMap({
   // The train itself: moved every frame along the track, with the map under it in the near view.
   const train = useRef<SVGSVGElement>(null)
   const drawnFor = useRef<unknown[]>([])
+  const lastDrawn = useRef<{ shown?: number; on?: RidePath; target?: number; time: number }>({ time: 0 })
   useEffect(() => {
     if (!map || !train.current) return
     const m = map.m as ZoomableMap
@@ -211,9 +221,8 @@ export default function RideMap({
     const [dot] = all<SVGElement>("dot")
     const skew = naiveSkew()
     const me = all<SVGElement>("me")
-    let shown: number | undefined
-    let shownOn: RidePath | undefined
-    let before = 0
+    // Kept from the view before: another view shows the same train in the same place.
+    let { shown, on: shownOn, target: aimed, time: before } = lastDrawn.current
     let drawn = ""
     let laid = ""
     let laidRest: LatLon[][] | undefined
@@ -232,16 +241,23 @@ export default function RideMap({
       const track = wait?.path ?? path
       if (track !== shownOn) shown = undefined
       shownOn = track
-      let target = trainMeters(wait?.ride ?? latest.current, track, now)
-      // A delay that grows holds the train on its way; it does not drive backwards.
-      if (wait && target !== undefined && shown !== undefined) target = Math.max(target, shown)
+      const target = trainMeters(wait?.ride ?? latest.current, track, now)
       svg.style.display = target === undefined ? "none" : ""
       if (target === undefined) {
         shown = undefined
         return
       }
-      shown = shown === undefined ? target : target + (shown - target) * Math.exp(-(time - before) / GLIDE_MS)
+      if (shown === undefined) shown = target
+      else {
+        const { ride: run, path: of } = wait ?? { ride: latest.current, path }
+        // Ahead of its new place, it does not run on past the stop it is due at next.
+        const stop = of.stops[run.train.stop + (run.status.kind === "moving" ? 1 : 0)] ?? target
+        const eased = easeTrain(shown, target, aimed ?? target, Math.max(0, time - before) / 1000)
+        shown = eased > target ? Math.max(shown, Math.min(eased, stop)) : eased
+      }
+      aimed = target
       before = time
+      lastDrawn.current = { shown, on: track, target, time }
       if (follow && drawn === "") m.setView(pathPart(track, shown, shown)[0]!, FOLLOW_ZOOM, { animate: false })
 
       const list = (points: LatLon[]) =>
