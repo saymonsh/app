@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import {
   AlertTriangle,
@@ -21,6 +21,11 @@ import { useLocale, useT } from "@/i18n"
 import { cn } from "@/lib/cn"
 import { CancelledBadge, DelayBadge, useChangesText } from "./route-badges"
 import { RouteActions } from "./route-actions"
+import { VoucherCard } from "./voucher"
+import { LiveRide, type TrainPlace } from "./live-ride"
+import { useStoredRide } from "@/hooks/use-stored"
+import { storedRide } from "@/lib/storage"
+import { sameTrip } from "@/lib/ride"
 import { Tooltip } from "../tooltip"
 
 const SAFE_CHANGE_MINUTES = 3
@@ -31,9 +36,15 @@ export function RouteDetails({
   destinationId,
   asked,
   shareUrl,
+  updatedAt,
+  refreshing,
   className,
 }: {
   route: RouteItem
+  /** When the results this trip comes from were fetched; null when the trip is a ride no longer in them. */
+  updatedAt: number | null
+  /** Newer results are on their way */
+  refreshing: boolean
   originId: string
   destinationId: string
   /** Another station's trip: the stations searched, which have no trains at its hours */
@@ -45,6 +56,14 @@ export function RouteDetails({
   const locale = useLocale()
   const changesText = useChangesText()
   const [showFullRoute, setShowFullRoute] = useState(false)
+  // The ride lives in storage, not in this component: it outlasts a reload and a look at another trip.
+  const ride = useStoredRide()
+  const [place, setPlace] = useState<TrainPlace | null>(null)
+  const riding = ride && sameTrip(ride.route, route) ? ride : null
+  // Each refresh of the results brings the delays the ride is drawn from.
+  useEffect(() => {
+    if (riding && JSON.stringify(riding.route) !== JSON.stringify(route)) storedRide.set({ ...riding, route })
+  }, [riding, route])
   const Arrow = locale === "he" ? ArrowLeft : ArrowRight
   const changes = route.trains.length - 1
   const delay = Math.max(route.delay, route.arrivalDelay)
@@ -121,12 +140,34 @@ export function RouteDetails({
           )
         )}
 
+        {riding ? (
+          <LiveRide
+            route={route}
+            left={riding.left}
+            onLeft={(left) => storedRide.set({ route, left })}
+            onTrain={setPlace}
+            updatedAt={updatedAt}
+            refreshing={refreshing}
+            onStop={() => storedRide.set(null)}
+          />
+        ) : (
+          !route.isCancelled && (
+            <button type="button" className="btn-primary self-start" onClick={() => storedRide.set({ route, left: null })}>
+              <TrainFront className="size-5" aria-hidden="true" />
+              {t("ride.start")}
+            </button>
+          )
+        )}
+
+        <VoucherCard route={route} />
+
         {route.trains.map((train, index) => (
           <TrainSegment
             key={`${train.trainNumber}-${train.departureTime}`}
             train={train}
             next={route.trains[index + 1]}
             showFullRoute={showFullRoute}
+            place={riding && place?.trainNumber === train.trainNumber ? place : null}
           />
         ))}
       </div>
@@ -143,7 +184,18 @@ function HeaderTime({ time, cancelled }: { time: number; cancelled: boolean }) {
   )
 }
 
-function TrainSegment({ train, next, showFullRoute }: { train: Train; next?: Train; showFullRoute: boolean }) {
+function TrainSegment({
+  train,
+  next,
+  showFullRoute,
+  place,
+}: {
+  train: Train
+  next?: Train
+  showFullRoute: boolean
+  /** Where this train is, during a ride on it */
+  place: TrainPlace | null
+}) {
   const t = useT()
   const locale = useLocale()
   const name = (id: string) => stationNameById(id, locale)
@@ -182,6 +234,7 @@ function TrainSegment({ train, next, showFullRoute }: { train: Train; next?: Tra
         {before.map((station, index) => (
           <StopRow
             key={`before-${station.stationId}`}
+            stationId={station.stationId}
             name={name(station.stationId)}
             time={station.arrivalTime}
             delay={train.delay}
@@ -192,6 +245,7 @@ function TrainSegment({ train, next, showFullRoute }: { train: Train; next?: Tra
         ))}
 
         <StationRow
+          stationId={train.originStationId}
           name={name(train.originStationId)}
           time={formatClock(train.departureTime)}
           delay={train.delay}
@@ -207,6 +261,7 @@ function TrainSegment({ train, next, showFullRoute }: { train: Train; next?: Tra
         {train.stopStations.map((stop) => (
           <StopRow
             key={stop.stationId}
+            stationId={stop.stationId}
             name={name(stop.stationId)}
             time={formatClock(stop.departureTime)}
             delay={train.delay}
@@ -215,6 +270,7 @@ function TrainSegment({ train, next, showFullRoute }: { train: Train; next?: Tra
         ))}
 
         <StationRow
+          stationId={train.destinationStationId}
           name={name(train.destinationStationId)}
           time={formatClock(train.arrivalTime)}
           delay={train.delay}
@@ -236,6 +292,8 @@ function TrainSegment({ train, next, showFullRoute }: { train: Train; next?: Tra
             last={index === after.length - 1}
           />
         ))}
+
+        {place && <TrainMark place={place} />}
       </ol>
 
       {next && <ExchangeBlock first={train} second={next} />}
@@ -248,16 +306,61 @@ function TrainSegment({ train, next, showFullRoute }: { train: Train; next?: Tra
  * station names beside them — in one line. `lineClassName` carries the rule's vertical insets, which reach past
  * the row's padding so consecutive rows join up.
  */
-function TimelineColumn({ marker, lineClassName }: { marker: ReactNode; lineClassName: string }) {
+function TimelineColumn({
+  marker,
+  lineClassName,
+  stationId,
+}: {
+  marker: ReactNode
+  lineClassName: string
+  /** Set on the stops where the train can be marked: the trip's own, and those before it */
+  stationId?: string
+}) {
   return (
-    <span className="relative flex w-[22px] shrink-0 justify-center self-stretch">
+    <span data-stop={stationId} className="relative flex w-[22px] shrink-0 justify-center self-stretch">
       <span aria-hidden="true" className={cn("absolute left-1/2 w-[3px] -translate-x-1/2 bg-line-strong", lineClassName)} />
       {marker}
     </span>
   )
 }
 
+/** The train on the list's rule, at a stop or on its way to the next one. The rows differ in height, so it is measured. */
+function TrainMark({ place: { from, to, fraction } }: { place: TrainPlace }) {
+  const mark = useRef<HTMLLIElement>(null)
+  useLayoutEffect(() => {
+    const list = mark.current!.parentElement!
+    const middle = (id: string | undefined) => {
+      const marker = list.querySelector(`[data-stop="${id}"]`)?.lastElementChild?.getBoundingClientRect()
+      const box = list.getBoundingClientRect()
+      return marker && { x: marker.x + marker.width / 2 - box.x, y: marker.y + marker.height / 2 - box.y }
+    }
+    const put = () => {
+      const start = middle(from)
+      const end = middle(to) ?? start
+      mark.current!.hidden = !start
+      if (!start || !end) return
+      mark.current!.style.left = `${start.x}px`
+      mark.current!.style.top = `${start.y + (end.y - start.y) * fraction}px`
+    }
+    // Runs once on observing, and again when the full list opens or the text wraps.
+    put()
+    const observer = new ResizeObserver(put)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [from, to, fraction])
+  return (
+    <li
+      ref={mark}
+      aria-hidden="true"
+      className="absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand p-1 text-white ring-2 ring-bg"
+    >
+      <TrainFront className="size-3.5" />
+    </li>
+  )
+}
+
 function StationRow({
+  stationId,
   name,
   time,
   delay,
@@ -271,6 +374,7 @@ function StationRow({
   last,
   spaced,
 }: {
+  stationId: string
   name: string
   time: string
   delay: number
@@ -297,6 +401,7 @@ function StationRow({
         strikeClassName="text-[13px]"
       />
       <TimelineColumn
+        stationId={stationId}
         // The rule meets the marker rather than the row's midpoint — these cards are as tall as their text, so a
         // midpoint would leave a gap under a three-line one. 15px is `mt-1` plus half of the 22px marker; the
         // negative insets reach past the row's `p-3` (and, when `spaced`, its `mt-3`) to join the rows around it.
@@ -336,6 +441,7 @@ function StationRow({
 }
 
 function StopRow({
+  stationId,
   name,
   time,
   delay,
@@ -344,6 +450,7 @@ function StopRow({
   first,
   last,
 }: {
+  stationId?: string
   name: string
   time: string
   delay: number
@@ -364,6 +471,7 @@ function StopRow({
         strikeClassName="text-[11px]"
       />
       <TimelineColumn
+        stationId={stationId}
         lineClassName={cn(first ? "top-1/2" : "-top-1.5", last ? "bottom-1/2" : "-bottom-1.5")}
         marker={
           <span

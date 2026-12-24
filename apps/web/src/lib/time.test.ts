@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  setServerClock,
   addDays,
   dateKey,
   formatClock,
@@ -38,5 +39,16 @@ describe("naive times", () => {
   test("toIsoWithOffset applies daylight saving correctly", () => {
     expect(toIsoWithOffset(parseNaive("2026-07-01T08:00:00"))).toBe("2026-07-01T08:00:00+03:00")
     expect(toIsoWithOffset(parseNaive("2026-01-01T08:00:00"))).toBe("2026-01-01T08:00:00+02:00")
+  })
+})
+
+describe("setServerClock", () => {
+  test("a device clock 5 minutes behind the server is corrected; under half a minute is left alone", () => {
+    const local = Date.now()
+    setServerClock(new Date(local + 5 * 60_000).toUTCString(), local)
+    expect(Math.round((naiveNow() - naiveNow(new Date())) / 60_000)).toBe(5)
+    setServerClock(new Date(local + 10_000).toUTCString(), local)
+    expect(naiveNow() - naiveNow(new Date())).toBeLessThan(2_000)
+    setServerClock(null)
   })
 })

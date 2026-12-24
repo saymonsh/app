@@ -7,7 +7,7 @@ import { RouteList, type ArriveByLine } from "@/components/routes/route-list"
 import { RouteDetails } from "@/components/routes/route-details"
 import { getStationById, stationName, type Station } from "@/data/stations"
 import { useLocale, useT, resolveLocale, translate, localePath, type Locale } from "@/i18n"
-import { routesQueryOptions, ROUTES_REFETCH_INTERVAL_MS } from "@/lib/api/queries"
+import { routesQueryOptions, routesRefresh } from "@/lib/api/queries"
 import { askedRoutes } from "@/lib/api/alternative-routes"
 import {
   arriveByRoute,
@@ -20,11 +20,13 @@ import {
 import type { RouteItem, RoutesResult, RoutesSearch } from "@/lib/api/types"
 import { heroImagePath, routeSeoText, tripFacts, type TripFacts } from "@/lib/route-seo"
 import { requestOrigin } from "@/lib/request-origin"
-import { useHideSlowTrains } from "@/hooks/use-stored"
+import { useHideSlowTrains, useStoredRide } from "@/hooks/use-stored"
+import { sameTrip } from "@/lib/ride"
 import { useNow } from "@/hooks/use-now"
 import { useScrollMemory } from "@/hooks/use-scroll-memory"
 import {
   addDays,
+  addMinutes,
   dateKey,
   daysBetween,
   parseNaive,
@@ -314,7 +316,20 @@ function RoutesPage() {
   const href = useRouterState({ select: (s) => s.location.href })
 
   const baseSearch = { originId: origin.id, destinationId: destination.id, ...data.list }
-  const query = useQuery({ ...routesQueryOptions(baseSearch), refetchInterval: ROUTES_REFETCH_INTERVAL_MS })
+  const ride = useStoredRide()
+  // Ids repeat every day: just past midnight, the new day's train with the ride's numbers is not the ride under way.
+  const underway =
+    ride && ride.route.id === search.trip && naiveNow() < addMinutes(ride.route.arrivalTime, ride.route.arrivalDelay)
+      ? ride.route
+      : undefined
+  // Around the ride only: a refresh in the background is a request to the railway nobody looks at. An hour past the
+  // planned arrival still counts, since the delay saved with the ride can be an old one.
+  const riding =
+    !!ride &&
+    ride.route.id === search.trip &&
+    naiveNow() > addMinutes(ride.route.departureTime, -60) &&
+    naiveNow() < addMinutes(ride.route.arrivalTime, 60)
+  const query = useQuery({ ...routesQueryOptions(baseSearch), ...routesRefresh(riding && !search.day) })
   const routes = query.data?.routes ?? []
   const resultType = query.data?.resultType ?? "normal"
   const requested = naiveFromParts(data.date, data.hour)
@@ -343,7 +358,11 @@ function RoutesPage() {
   const extraDayDates = Array.from({ length: extraDayCount }, (_, index) => dateKey(addDays(startOfDay(firstDay), index + 1)))
   const extraDayQueries = useQueries({
     queries: extraDayDates.map((date) =>
-      routesQueryOptions({ originId: origin.id, destinationId: destination.id, date, hour: "12:00" }),
+      // The day a trip is open from refreshes like the first one: it may be a ride in progress.
+      ({
+        ...routesQueryOptions({ originId: origin.id, destinationId: destination.id, date, hour: "12:00" }),
+        ...(date === search.day && routesRefresh(riding)),
+      }),
     ),
   })
 
@@ -351,7 +370,17 @@ function RoutesPage() {
   // date was moved onto it, say) — the selection is looked for in the first day.
   const selectedDayIndex = search.day ? extraDayDates.indexOf(search.day) : -1
   const selectedDayQuery = selectedDayIndex >= 0 ? extraDayQueries[selectedDayIndex] : query
-  const selected = selectedDayQuery?.data?.routes.find((route) => route.id === search.trip)
+  const dayRoutes = selectedDayQuery?.data?.routes
+  const found = dayRoutes?.find((route) => route.id === search.trip && (!underway || sameTrip(route, underway)))
+  // A ride in progress is followed by its planned start, not its id: a new train number gives the trip a new id.
+  // Gone from the latest results, or with no results at all (no signal, server down), it carries on with what it
+  // last saw, and says so.
+  const rideHere = !found && ride && ride.route.id === search.trip ? ride.route : undefined
+  const renamed = rideHere && dayRoutes?.find((route) => sameTrip(route, rideHere))
+  const selected = found ?? renamed ?? rideHere
+  useEffect(() => {
+    if (renamed) void navigate({ search: (prev) => ({ ...prev, trip: renamed.id }), replace: true, resetScroll: false })
+  }, [renamed, navigate])
   const shareUrl = originUrl(href)
   const nextDayLabel = formatDayLabel(addDays(startOfDay(firstDay), extraDayCount + 1), locale, now)
   const Arrow = locale === "he" ? ArrowLeft : ArrowRight
@@ -771,6 +800,11 @@ function RoutesPage() {
                   <RouteDetails
                     key={selected.id}
                     route={selected}
+                    // The first try only: one that failed is no reason to keep quiet about how old the results are.
+                    refreshing={
+                      !!selectedDayQuery?.isFetching && !selectedDayQuery.isError && selectedDayQuery.failureCount === 0
+                    }
+                    updatedAt={selected === rideHere ? null : (selectedDayQuery?.dataUpdatedAt ?? null)}
                     // The open station's trip at night runs between its own stations, not the page's
                     originId={selected.alternative?.originId ?? origin.id}
                     destinationId={selected.alternative?.destinationId ?? destination.id}

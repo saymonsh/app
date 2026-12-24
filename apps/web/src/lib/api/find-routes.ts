@@ -9,12 +9,16 @@ import { formatTravels } from "./route-format"
 import type { ApiSearchResult, ResultType, RoutesResult, RoutesSearch } from "./types"
 
 const SEARCH_PATH = "/rjpa/api/v1/timetable/searchTrainForMobile"
-const REQUEST_TIMEOUT_MS = 20_000
 /**
  * The most a whole search (the requested day plus its look-ahead) may take. The server render waits on it: past this
  * the page goes out with its error state and a retry button instead of hanging on a slow timetable API.
  */
 const SEARCH_BUDGET_MS = 12_000
+/**
+ * The same for a refresh of results already on screen, which holds nothing up. The Better Rail server gives a search up
+ * to 25 seconds, and some out of Tel Aviv need more than 12: cut short, such a refresh failed every time.
+ */
+const REFRESH_BUDGET_MS = 28_000
 /** How many extra days to look ahead when the requested day has no service (weekends, holidays). */
 const LOOKAHEAD_DAYS = 3
 
@@ -31,7 +35,7 @@ function validateSearch(input: unknown): RoutesSearch {
   if (!isValidDateKey(date)) throw new Error("Invalid date")
   if (!isValidClock(hour)) throw new Error("Invalid hour")
 
-  return { originId, destinationId, date, hour, hideSlowTrains: Boolean(data.hideSlowTrains) }
+  return { originId, destinationId, date, hour, hideSlowTrains: Boolean(data.hideSlowTrains), refresh: Boolean(data.refresh) }
 }
 
 async function searchDay(
@@ -40,7 +44,7 @@ async function searchDay(
   date: string,
   hour: string,
   clientIp: string | undefined,
-  timeoutMs = REQUEST_TIMEOUT_MS,
+  timeoutMs: number,
 ) {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), timeoutMs)
@@ -103,7 +107,7 @@ export const clientIpFrom = (header: (name: string) => string | null | undefined
  */
 export async function searchRoutes(data: RoutesSearch, clientIp?: string, host?: string | null): Promise<RoutesResult> {
   const requestedTime = naiveFromParts(data.date, data.hour)
-  const deadline = Date.now() + SEARCH_BUDGET_MS
+  const deadline = Date.now() + (data.refresh ? REFRESH_BUDGET_MS : SEARCH_BUDGET_MS)
   const apiBase = await resolveApiBase(host)
 
   for (let dayOffset = 0; dayOffset <= LOOKAHEAD_DAYS; dayOffset++) {
@@ -111,7 +115,7 @@ export async function searchRoutes(data: RoutesSearch, clientIp?: string, host?:
     const hour = dayOffset === 0 ? apiHourFor(data.hour) : "04:00"
     const remaining = deadline - Date.now()
     if (remaining <= 0) throw new Error("Timetable search timed out")
-    const routes = await searchDay(apiBase, data, date, hour, clientIp, Math.min(REQUEST_TIMEOUT_MS, remaining))
+    const routes = await searchDay(apiBase, data, date, hour, clientIp, remaining)
 
     if (routes.length === 0) continue
 

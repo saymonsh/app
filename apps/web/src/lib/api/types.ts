@@ -98,6 +98,8 @@ export interface Train {
   destinationPlatformChanged: boolean
   /** Minutes of delay reported by the real-time feed (0 when on time / unknown) */
   delay: number
+  /** The feed gave no delay for it: `delay` is the last one it gave, or 0 */
+  delayUnknown?: boolean
   isCancelled: boolean
   originCancelled: boolean
   destinationCancelled: boolean
@@ -142,6 +144,8 @@ export interface RoutesSearch {
   /** `HH:mm` */
   hour: string
   hideSlowTrains?: boolean
+  /** Results for this search are already on screen: it may take its time. */
+  refresh?: boolean
 }
 
 export interface RoutesResult {
