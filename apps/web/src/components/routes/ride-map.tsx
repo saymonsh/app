@@ -109,12 +109,15 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
     pane.style.zIndex = "620" // over the stations, under their names
     pane.appendChild(svg)
     const mapPane = m.getPane("mapPane")!
-    const [casing, ...cars] = Array.from(svg.querySelectorAll("polyline"))
-    const walker = svg.querySelector("circle")!
+    const all = <E extends Element>(name: string) => Array.from(svg.querySelectorAll<E>(`[data-part="${name}"]`))
+    const [casing] = all<SVGElement>("casing")
+    const cars = all<SVGElement>("car")
+    const [walker] = all<SVGElement>("walker")
     const skew = naiveSkew()
     let shown: number | undefined
     let before = 0
     let drawn = ""
+    let laid = ""
     let zooming = false
 
     const draw = (time: number) => {
@@ -131,6 +134,25 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
 
       // Not latLngToLayerPoint, which rounds to whole pixels: at this pace the train would tick from one to the next.
       const pixels = (p: LatLon) => m.project(p).subtract(m.getPixelOrigin())
+      const list = (points: LatLon[]) =>
+        points
+          .map(pixels)
+          .map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`)
+          .join(" ")
+      // The line and the stations stay put on the map; only a new zoom or a map set up afresh moves them.
+      const ground = `${m.getZoom()},${m.getPixelOrigin()}`
+      if (ground !== laid) {
+        laid = ground
+        const legs = rideLegs(latest.current)
+        all("leg").forEach((leg, i) => leg.setAttribute("points", list(legs[i]?.line ?? [])))
+        all<SVGElement>("station").forEach((dot, i) => {
+          const p = stationPoint(latest.current.stops[i]!.stationId)
+          dot.style.display = p ? "" : "none"
+          if (!p) return
+          dot.setAttribute("cx", String(pixels(p).x))
+          dot.setAttribute("cy", String(pixels(p).y))
+        })
+      }
       const middle = pixels(pathPart(path, shown, shown)[0]!)
       const key = `${middle.x.toFixed(1)},${middle.y.toFixed(1)},${m.getZoom()},${m.getSize()}`
       if (key === drawn) return
@@ -147,16 +169,12 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       const perPixel = (40075016 * Math.cos((m.getCenter().lat * Math.PI) / 180)) / 2 ** (m.getZoom() + 8)
       const size = Math.min(Math.max(TRAIN_M, TRAIN_PX * perPixel), path.at.at(-1) ?? 0)
       const back = Math.min(Math.max(0, shown - size / 2), (path.at.at(-1) ?? 0) - size)
-      const points = (from: number, to: number) =>
-        pathPart(path, from, to)
-          .map((p) => pixels(p))
-          .map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`)
-          .join(" ")
+      const points = (from: number, to: number) => list(pathPart(path, from, to))
       const { stops, train: position, status } = latest.current
       const onFoot = status.kind === "moving" && !!stops[position.stop + 1]?.walk
-      walker.style.display = onFoot ? "" : "none"
-      walker.setAttribute("cx", String(middle.x))
-      walker.setAttribute("cy", String(middle.y))
+      walker!.style.display = onFoot ? "" : "none"
+      walker!.setAttribute("cx", String(middle.x))
+      walker!.setAttribute("cy", String(middle.y))
       casing!.style.display = onFoot ? "none" : ""
       // The round ends of a stroke reach half its width past the line: 3 px a car, and 1 px between cars.
       const inset = 4 * perPixel
@@ -202,18 +220,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
   useEffect(() => {
     if (!map) return
     const { L, layer, m } = map
-    const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
     layer.clearLayers()
-    for (const leg of rideLegs(ride)) {
-      if (!leg.line.length) continue
-      const color = cancelled ? css("--color-danger") : leg.walk || leg.passed ? css("--color-line-strong") : css("--color-brand")
-      L.polyline(leg.line, {
-        color,
-        weight: leg.walk ? 3 : 5,
-        dashArray: leg.walk ? "1 7" : cancelled ? "8 6" : undefined,
-        lineCap: "round",
-      }).addTo(layer)
-    }
     // Names only for the stations that matter to this trip: where it starts and ends, the changes, and the next stop.
     // ponytail: a name that would sit on one already drawn is left out (pixel check at this zoom; redrawn on zoom).
     const named: { x: number; y: number }[] = []
@@ -221,21 +228,17 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       const p = stationPoint(s.stationId)
       if (!p) return
       const big = i === 0 || i === ride.stops.length - 1 || s.isChange
-      const marker = L.circleMarker(p, {
-        radius: big ? 6 : 4,
-        color: css("--color-brand-strong"),
-        weight: 2,
-        fillColor: "#fff",
-        fillOpacity: 1,
-      }).addTo(layer)
       if (whole && !big && i !== here + 1) return
       const label = (direction: "left" | "right") => {
-        marker.bindTooltip(stationNameById(s.stationId, locale), {
+        L.tooltip({
           permanent: true,
           direction,
           offset: [direction === "right" ? 6 : -6, 0],
           className: "ride-map-name",
         })
+          .setLatLng(p)
+          .setContent(stationNameById(s.stationId, locale))
+          .addTo(layer)
       }
       // Running with the train, stations come and go one at a time: every name fits.
       if (!whole) return label("right")
@@ -273,11 +276,31 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <polyline stroke="#fff" strokeWidth="11" />
-          {Array.from({ length: CARS }, (_, i) => (
-            <polyline key={i} stroke="currentColor" strokeWidth="7" />
+          {/* The line and the stations are in the same drawing as the train, so they move as one. */}
+          {rideLegs(ride).map((leg, i) => (
+            <polyline
+              key={i}
+              data-part="leg"
+              stroke={`var(--color-${cancelled ? "danger" : leg.walk || leg.passed ? "line-strong" : "brand"})`}
+              strokeWidth={leg.walk ? 3 : 5}
+              strokeDasharray={leg.walk ? "1 7" : cancelled ? "8 6" : undefined}
+            />
           ))}
-          <circle r="7" fill="currentColor" stroke="#fff" strokeWidth="3" />
+          {ride.stops.map((stop, i) => (
+            <circle
+              key={i}
+              data-part="station"
+              r={i === 0 || i === ride.stops.length - 1 || stop.isChange ? 6 : 4}
+              fill="#fff"
+              stroke="var(--color-brand-strong)"
+              strokeWidth="2"
+            />
+          ))}
+          <polyline data-part="casing" stroke="#fff" strokeWidth="11" />
+          {Array.from({ length: CARS }, (_, i) => (
+            <polyline key={i} data-part="car" stroke="currentColor" strokeWidth="7" />
+          ))}
+          <circle data-part="walker" r="7" fill="currentColor" stroke="#fff" strokeWidth="3" />
         </svg>
       </div>
       <div
