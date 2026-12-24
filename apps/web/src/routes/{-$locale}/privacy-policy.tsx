@@ -39,8 +39,8 @@ function PrivacyPage() {
         </p>
         <p className="site-page-content-text">
           We use Sentry to monitor crashes and errors in the app. It collects device information, logs and diagnostic details, and
-          records a session replay of sessions where an error occurred. Replays capture the app's screens only, contain no audio,
-          and are not linked to you.
+          records a session replay of about 10% of all sessions, chosen at random, and of sessions where an error occurred or a
+          voucher order failed. Replays capture the app's screens only, contain no audio, and are not linked to you.
         </p>
         <p className="site-page-content-text">
           You always can opt out from this data collection by disabling the "Telemetry" option in the app's settings.
@@ -119,7 +119,8 @@ function PrivacyPage() {
       </p>
       <p className="site-page-content-text">
         אנו משתמשים ב-Sentry כדי לנטר קריסות ושגיאות באפליקציה. הוא אוסף מידע על המכשיר, לוגים ופרטי אבחון, ומקליט הקלטת מסך
-        (Session Replay) של הפעלות שבהן אירעה שגיאה. ההקלטות מתעדות את מסכי האפליקציה בלבד, ללא שמע, ואינן משויכות אליך.
+        (Session Replay) של כ-10% מכלל ההפעלות, שנבחרות באקראי, ושל הפעלות שבהן אירעה שגיאה או שהזמנת שובר נכשלה. ההקלטות מתעדות
+        את מסכי האפליקציה בלבד, ללא שמע, ואינן משויכות אליך.
       </p>
       <p className="site-page-content-text">
         חיפושי המסלולים באפליקציה ובאתר עוברים דרך השרתים שלנו לרכבת ישראל, אך אינם נשמרים אצלנו (ראו "מקורות המידע" למטה). מידע
