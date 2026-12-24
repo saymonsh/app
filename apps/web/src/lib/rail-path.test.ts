@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { RouteItem, Train } from "@/lib/api/types"
 import { naiveFromParts } from "@/lib/time"
 import { legPath, meters, pathPart, restOfRun, ridePath, standing, stationPoint, trainMeters, travelled } from "./rail-path"
-import { rideProgress } from "./ride"
+import { awaitedRide, rideProgress } from "./ride"
 import tracks from "./rail-tracks.json"
 import { cleanTracks, turn, type Tracks } from "../../scripts/clean-rail-tracks"
 
@@ -251,5 +251,76 @@ describe("rail-path", () => {
     // Ends early: at a stop past the rider's, and at one before it.
     expect(restOfRun(train("4900"))[1]!.at(-1)).toEqual(stationPoint("4900"))
     expect(restOfRun(train("3500"))).toHaveLength(1)
+  })
+})
+
+describe("the train the rider waits for", () => {
+  const train = (trainNumber: number, from: string, to: string, leaves: number, arrives: number, run: string[][], delay = 0) =>
+    ({
+      trainNumber,
+      originStationId: from,
+      destinationStationId: to,
+      departureTime: leaves,
+      arrivalTime: arrives,
+      delay,
+      stopStations: [],
+      routeStations: run.map(([stationId, arrivalTime, cancelled]) => ({ stationId, arrivalTime, cancelled: !!cancelled })),
+    }) as unknown as Train
+  const wait = (trains: Train[], now: number) => {
+    const route = { trains } as RouteItem
+    return awaitedRide(route, rideProgress(route, now), now)
+  }
+  const run = [
+    ["2300", "09:00"],
+    ["3300", "09:30"],
+    ["3500", "09:45"],
+    ["4600", "10:00"],
+    ["680", "10:30"],
+  ]
+  const first = (delay = 0) => train(1, "4600", "680", at("10:00"), at("10:30"), run, delay)
+
+  test("comes along its own run, by its delay, and stands at the rider's station until it leaves", () => {
+    const place = (now: string, delay = 0) => {
+      const { stops, train: t } = wait([first(delay)], at(now))!
+      return [stops[t.stop]!.stationId, t.fraction]
+    }
+    expect(place("08:50")).toEqual(["2300", 0])
+    expect(place("09:15")).toEqual(["2300", 0.5])
+    expect(place("09:40", 10)).toEqual(["3300", 0])
+    expect(place("10:05", 10)).toEqual(["3500", expect.closeTo(2 / 3)])
+    expect(wait([first()], at("10:00"))).toBeUndefined()
+  })
+  test("only while waiting, and not for a train that starts there or is cancelled", () => {
+    expect(wait([first()], at("10:10"))).toBeUndefined()
+    expect(wait([train(1, "2300", "680", at("09:00"), at("10:30"), run)], at("08:50"))).toBeUndefined()
+    expect(wait([{ ...first(), isCancelled: true }], at("09:15"))).toBeUndefined()
+  })
+  test("at a change: the next train, also on the walk to it", () => {
+    const next = [
+      ["7300", "09:40"],
+      ["4600", "10:20"],
+      ["680", "10:40"],
+    ]
+    const second = train(2, "4600", "680", at("10:20"), at("10:40"), next)
+    const same = [train(1, "3500", "4600", at("09:45"), at("10:00"), run), second]
+    expect(wait(same, at("09:50"))).toBeUndefined()
+    expect(wait(same, at("10:10"))!.stops.map((s) => s.stationId)).toEqual(["7300", "4600", "680"])
+    expect(wait([train(1, "3300", "3500", at("09:30"), at("09:45"), run), second], at("09:50"))!.train).toEqual({
+      stop: 0,
+      fraction: 0.25,
+    })
+  })
+  test("a run over midnight, and stations it skips", () => {
+    const night = [
+      ["2300", "23:30"],
+      ["3300", "23:40", "x"],
+      ["3500", "23:50"],
+      ["4600", "00:10"],
+      ["680", "00:40"],
+    ]
+    const midnight = at("00:00")
+    const ride = wait([train(1, "4600", "680", midnight + 10 * 60_000, midnight + 40 * 60_000, night)], midnight)!
+    expect(ride.stops.map((s) => s.stationId)).toEqual(["2300", "3500", "4600", "680"])
+    expect(ride.train).toEqual({ stop: 1, fraction: 0.5 })
   })
 })

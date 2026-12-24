@@ -225,6 +225,7 @@ function TrainSegment({
         {before.map((station, index) => (
           <StopRow
             key={`before-${station.stationId}`}
+            stationId={station.stationId}
             name={name(station.stationId)}
             time={station.arrivalTime}
             delay={train.delay}
@@ -303,7 +304,7 @@ function TimelineColumn({
 }: {
   marker: ReactNode
   lineClassName: string
-  /** Set on the stops of the trip itself, where the train can be marked */
+  /** Set on the stops where the train can be marked: the trip's own, and those before it */
   stationId?: string
 }) {
   return (

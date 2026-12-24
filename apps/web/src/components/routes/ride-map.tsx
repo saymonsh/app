@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
-import type { Map as LeafletMap, LatLng, LayerGroup, Point, ZoomAnimEvent } from "leaflet"
+import type { Map as LeafletMap, LatLng, LayerGroup, Point, ZoomAnimEvent, FitBoundsOptions } from "leaflet"
 import { LocateFixed, Map as MapIcon } from "lucide-react"
 import "leaflet/dist/leaflet.css"
 import type { Train } from "@/lib/api/types"
 import type { Ride } from "@/lib/ride"
 import { mapFile } from "@/lib/map-file"
-import { pathPart, restOfRun, rideLegs, ridePath, stationPoint, trainMeters, type LatLon } from "@/lib/rail-path"
+import { pathPart, restOfRun, rideLegs, ridePath, stationPoint, trainMeters, type LatLon, type RidePath } from "@/lib/rail-path"
 import { naiveSkew } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
@@ -45,11 +45,14 @@ type ZoomableMap = LeafletMap & {
 // Default export: live-ride.tsx loads this file (and Leaflet with it) only when a ride is open.
 export default function RideMap({
   ride,
+  awaited,
   train: running,
   dim,
   cancelled,
 }: {
   ride: Ride
+  /** While the rider waits: the run of the train they wait for, up to them (see `awaitedRide`) */
+  awaited: Ride | undefined
   /** The train the rider is on, or waits for */
   train: Train | undefined
   dim: boolean
@@ -57,12 +60,17 @@ export default function RideMap({
 }) {
   const t = useT()
   const locale = useLocale()
-  // Near: the map runs along with the train. Whole: the full trip.
+  // Near: the map runs along with the train; while the rider waits for it, it shows the train and them. Whole: the full trip.
   // A new object on every press, so that pressing the view already picked brings the map back to it.
   const [view, setView] = useState({ whole: false })
   const { whole } = view
   /** The rider zoomed or dragged the map away from the picked view. */
   const [moved, setMoved] = useState(false)
+  const isMoved = useRef(moved)
+  isMoved.current = moved
+  const waiting = !!awaited
+  /** The map holds a stretch in view instead of running along: the whole trip, or the way from the awaited train to the rider. */
+  const framed = whole || waiting
   const [zoom, setZoom] = useState(0)
   const [, setFar] = useState(false)
   const [, setSize] = useState<Point>()
@@ -72,6 +80,9 @@ export default function RideMap({
   const trip = ride.stops.map((s) => s.place).join(",")
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the path depends on the stations only
   const path = useMemo(() => ridePath(ride), [trip])
+  const approach = awaited?.stops.map((s) => s.place).join(",")
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the path depends on the stations only
+  const awaitedPath = useMemo(() => awaited && ridePath(awaited), [approach])
   // The rest of that train's run, before and after the rider's part of it.
   const run = running && [running.trainNumber, running.lastStopId, ...running.routeStations.map((s) => s.stationId)].join(",")
   // eslint-disable-next-line react-hooks/exhaustive-deps -- depends on the stations only
@@ -79,6 +90,8 @@ export default function RideMap({
   // The train is moved between renders, from the latest ride.
   const latest = useRef(ride)
   latest.current = ride
+  const latestAwaited = useRef<{ ride: Ride; path: RidePath }>(undefined)
+  latestAwaited.current = awaited && awaitedPath && { ride: awaited, path: awaitedPath }
   const latestRest = useRef(rest)
   latestRest.current = rest
 
@@ -120,43 +133,67 @@ export default function RideMap({
   }, [trip, locale])
 
   const here = ride.train.stop
+  /** Set while the map closes in by itself, which is not the rider moving it. */
+  const closing = useRef(false)
+  const lastFrame = useRef<unknown[]>([])
+  /** What a framed view holds: the trip in the whole view, and the way from the awaited train, wherever it is now, to the rider. */
+  const inFrame = () => {
+    const wait = latestAwaited.current
+    const from = wait && trainMeters(wait.ride, wait.path, Date.now() + naiveSkew())
+    const coming = wait && from !== undefined ? pathPart(wait.path, from, wait.path.stops.at(-2)!) : []
+    const at = trainMeters(ride, path, Date.now() + naiveSkew())
+    const trip = whole ? path.line : at === undefined ? [] : pathPart(path, at, at)
+    const points = [...trip, ...coming]
+    return map!.L.latLngBounds(points.length ? points : [[31.5, 34.9]])
+  }
+  const FRAME = { paddingTopLeft: [20, 20], paddingBottomRight: [20, 28] } satisfies FitBoundsOptions
+  const latestFit = useRef(() => {})
+  latestFit.current = () => map!.m.fitBounds(inFrame(), { ...FRAME, maxZoom: whole ? 14 : FOLLOW_ZOOM, animate: false })
   useEffect(() => {
     if (!map) return
-    const { L, m } = map
-    const { whole } = view
-    // Near, zooming keeps the train in the middle; in the whole trip it goes to where the pointer is.
-    m.options.touchZoom = m.options.doubleClickZoom = whole ? true : "center"
-    if (!whole) {
-      // Held on the train by the effect below. A mouse can drag the map off it; a finger scrolls the page.
-      if (matchMedia("(pointer: fine)").matches) return
-      m.dragging.disable()
-      return () => void m.dragging.enable()
-    }
-    const points = path.line.length ? path.line : ([[31.5, 34.9]] as LatLon[])
-    const fit = () =>
-      m.fitBounds(L.latLngBounds(points), {
-        paddingTopLeft: [20, 20],
-        paddingBottomRight: [20, 28],
-        maxZoom: 14,
-        animate: false,
-      })
-    fit()
+    const { m } = map
+    // Near, zooming keeps the train in the middle; in a framed view it goes to where the pointer is.
+    m.options.touchZoom = m.options.doubleClickZoom = framed ? true : "center"
+    // A mouse can drag the map off the train; a finger scrolls the page.
+    const still = !whole && !matchMedia("(pointer: fine)").matches
+    if (still) m.dragging.disable()
     // The window changed size: fit at once, then draw again so the names are placed for the new size.
     const onResize = () => {
-      fit()
+      latestFit.current()
       setMoved(false)
       setSize(m.getSize())
     }
-    m.on("resize", onResize)
-    return () => void m.off("resize", onResize)
-  }, [map, view, path])
+    if (framed) {
+      // When only the waiting began or ended, a map the rider has moved stays where it is.
+      if (!isMoved.current || lastFrame.current[0] !== map || lastFrame.current[1] !== path) latestFit.current()
+      m.on("resize", onResize)
+    }
+    lastFrame.current = [map, path]
+    return () => {
+      m.off("resize", onResize)
+      if (still) m.dragging.enable()
+    }
+  }, [map, view, whole, framed, path, awaitedPath])
+
+  // As the awaited train comes near, the map closes in: in steps, once there is half a zoom level to gain.
+  useEffect(() => {
+    if (!map || !awaited || isMoved.current) return
+    const { L, m } = map
+    const bounds = inFrame()
+    const goal = Math.min(whole ? 14 : FOLLOW_ZOOM, m.getBoundsZoom(bounds, false, L.point(40, 48)))
+    if (goal - m.getZoom() < 0.5 && m.getBounds().contains(bounds)) return
+    closing.current = true
+    m.once("zoomend", () => (closing.current = false))
+    m.fitBounds(bounds, { ...FRAME, maxZoom: goal, animate: !matchMedia("(prefers-reduced-motion: reduce)").matches })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- checked whenever the awaited train's place is worked out again
+  }, [awaited])
 
   // The train itself: moved every frame along the track, with the map under it in the near view.
   const train = useRef<SVGSVGElement>(null)
+  const drawnFor = useRef<unknown[]>([])
   useEffect(() => {
     if (!map || !train.current) return
     const m = map.m as ZoomableMap
-    const { whole } = view
     const container = m.getContainer()
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches
     const svg = train.current
@@ -173,20 +210,31 @@ export default function RideMap({
     const cars = all<SVGElement>("car")
     const [dot] = all<SVGElement>("dot")
     const skew = naiveSkew()
+    const me = all<SVGElement>("me")
     let shown: number | undefined
+    let shownOn: RidePath | undefined
     let before = 0
     let drawn = ""
     let laid = ""
     let laidRest: LatLon[][] | undefined
     let zooming = false
     /** The map runs along with the train, until it is dragged. */
-    let held = !whole
+    let held = !framed && !(isMoved.current && drawnFor.current[0] === map && drawnFor.current[1] === path)
+    drawnFor.current = [map, path]
 
     // Not latLngToLayerPoint, which rounds to whole pixels: at this pace the train would tick from one to the next.
     const pixels = (p: LatLon) => m.project(p).subtract(m.getPixelOrigin())
 
     const draw = (time: number, follow = held) => {
-      const target = trainMeters(latest.current, path, Date.now() + skew)
+      const now = Date.now() + skew
+      // The train drawn: the one the rider is on, or, while they wait, the one on its way to them.
+      const wait = latestAwaited.current
+      const track = wait?.path ?? path
+      if (track !== shownOn) shown = undefined
+      shownOn = track
+      let target = trainMeters(wait?.ride ?? latest.current, track, now)
+      // A delay that grows holds the train on its way; it does not drive backwards.
+      if (wait && target !== undefined && shown !== undefined) target = Math.max(target, shown)
       svg.style.display = target === undefined ? "none" : ""
       if (target === undefined) {
         shown = undefined
@@ -194,7 +242,7 @@ export default function RideMap({
       }
       shown = shown === undefined ? target : target + (shown - target) * Math.exp(-(time - before) / GLIDE_MS)
       before = time
-      if (follow && drawn === "") m.setView(pathPart(path, shown, shown)[0]!, FOLLOW_ZOOM, { animate: false })
+      if (follow && drawn === "") m.setView(pathPart(track, shown, shown)[0]!, FOLLOW_ZOOM, { animate: false })
 
       const list = (points: LatLon[]) =>
         points
@@ -218,7 +266,7 @@ export default function RideMap({
         })
       }
       // What is behind the train is drawn apart from what is ahead of it. Only the leg under the train changes as it moves.
-      const at = shown
+      const at = wait ? (trainMeters(latest.current, path, now) ?? 0) : shown
       legs.forEach(({ line, walk }, i) => {
         const from = path.stops[i]!
         const to = path.stops[i + 1]!
@@ -229,7 +277,14 @@ export default function RideMap({
         ahead[i]?.setAttribute("points", under ? list(pathPart(path, at, to)) : state === "ahead" ? line : "")
         behind[i]?.setAttribute("points", under ? list(pathPart(path, from, at)) : state === "behind" ? line : "")
       })
-      const middle = pixels(pathPart(path, shown, shown)[0]!)
+      const rider = wait && pixels(pathPart(path, at, at)[0]!)
+      me.forEach((ring) => {
+        ring.style.display = rider ? "" : "none"
+        if (!rider) return
+        ring.setAttribute("cx", String(rider.x))
+        ring.setAttribute("cy", String(rider.y))
+      })
+      const middle = pixels(pathPart(track, shown, shown)[0]!)
       const key = `${middle.x.toFixed(1)},${middle.y.toFixed(1)},${ground},${m.getSize()}`
       if (key === drawn) return
       drawn = key
@@ -243,12 +298,16 @@ export default function RideMap({
       }
 
       const perPixel = (40075016 * Math.cos((m.getCenter().lat * Math.PI) / 180)) / 2 ** (m.getZoom() + 8)
-      const size = Math.min(TRAIN_M, path.at.at(-1) ?? 0)
-      const back = Math.min(Math.max(0, shown - size / 2), (path.at.at(-1) ?? 0) - size)
-      const points = (from: number, to: number) => list(pathPart(path, from, to))
+      const end = track.at.at(-1) ?? 0
+      const size = Math.min(TRAIN_M, end)
+      // Where the trip starts the train stands ahead of the station's middle: one coming in stops there, so it leaves without a jump.
+      const lead = wait && latest.current.train.stop === 0 ? size / 2 : 0
+      const back = Math.min(Math.max(0, shown - size / 2 + lead), end - size)
+      const points = (from: number, to: number) => list(pathPart(track, from, to))
       const { stops, train: position, status } = latest.current
       // A dot in the whole trip and zoomed far out, where the train is too small to see; also on foot between stations.
-      const asDot = whole || m.getZoom() < TRAIN_MIN_ZOOM || (status.kind === "moving" && !!stops[position.stop + 1]?.walk)
+      const asDot =
+        whole || m.getZoom() < TRAIN_MIN_ZOOM || (!wait && status.kind === "moving" && !!stops[position.stop + 1]?.walk)
       dot!.style.opacity = asDot ? "1" : "0"
       dot!.setAttribute("cx", String(middle.x))
       dot!.setAttribute("cy", String(middle.y))
@@ -307,7 +366,7 @@ export default function RideMap({
       const next = done ? goal : goal - left
       // Held on the train, around it; else around the pointer.
       const half = m.getSize().divideBy(2)
-      const at = !held || shown === undefined ? anchor.at : pathPart(path, shown, shown)[0]!
+      const at = !held || shown === undefined ? anchor.at : pathPart(shownOn ?? path, shown, shown)[0]!
       const off = !held || shown === undefined ? half.subtract([anchor.x, anchor.y]) : half.multiplyBy(0)
       m._move(m.unproject(m.project(at, next).add(off), next), next, { pinch: true, round: false })
       if (done) stopWheel()
@@ -330,7 +389,7 @@ export default function RideMap({
       goal = undefined
       wheeling = false
       zooming = true
-      setMoved(true)
+      if (!closing.current) setMoved(true)
       const corner = m.layerPointToLatLng([0, 0])
       const origin = m
         .project(event.center, event.zoom)
@@ -391,7 +450,7 @@ export default function RideMap({
       svg.style.transform = ""
       mapPane.style.translate = ""
     }
-  }, [map, view, path])
+  }, [map, view, whole, framed, path])
 
   useEffect(() => {
     if (!map) return
@@ -422,7 +481,7 @@ export default function RideMap({
       const { x, y } = m.latLngToContainerPoint(p)
       // A name at the top edge, or down on the credit line, would be cut or covered: leave it out (the fit keeps 30px free below).
       // Not while the map runs along with the train, where the edges move.
-      if (whole && (y < 14 || y > m.getSize().y - 24)) return
+      if (framed && (y < 14 || y > m.getSize().y - 24)) return
       if (named.some((n) => Math.abs(n.y - y) < 28 && Math.abs(n.x - x) < 150)) return
       named.push({ x, y })
       label(x < m.getSize().x / 2 ? "right" : "left")
@@ -500,6 +559,9 @@ export default function RideMap({
               strokeWidth="2"
             />
           ))}
+          {/* Where the rider waits. */}
+          <circle data-part="me" r="14" fill="var(--color-brand)" fillOpacity="0.25" />
+          <circle data-part="me" r="7" fill="#fff" stroke="var(--color-brand-strong)" strokeWidth="4" />
           <polyline data-part="casing" className="transition-opacity" stroke="#fff" />
           {Array.from({ length: CARS }, (_, i) => (
             <polyline key={i} data-part="car" className="transition-opacity" stroke="currentColor" />

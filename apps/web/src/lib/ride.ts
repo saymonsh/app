@@ -1,5 +1,5 @@
 import type { RouteItem, Train } from "@/lib/api/types"
-import { addMinutes, isSameDay, type NaiveTime } from "@/lib/time"
+import { addDays, addMinutes, isSameDay, naiveFromParts, dateKey, type NaiveTime } from "@/lib/time"
 
 // Where a rider is on a trip, worked out from the timetable and the live delay (refreshed with the search results).
 // ponytail: the position between two stations is interpolated by time, not measured; the web has no GPS feed of its own.
@@ -45,6 +45,8 @@ const VALLEY_LINE = ["1240", "1250", "1260", "1280"]
 /** Where a train calls on the map: the station, but HaMifratz Central has a place of its own for the Valley line's platforms. */
 export const trackPlace = (train: Pick<Train, "routeStations">, id: string) =>
   id === "1220" && train.routeStations?.some((s) => VALLEY_LINE.includes(s.stationId)) ? "1220v" : id
+
+const HALF_DAY = 12 * 60 * 60_000
 
 type Draft = Omit<RideStop, "state">
 
@@ -207,4 +209,55 @@ export function rideProgress(route: RouteItem, now: NaiveTime, leftKey: string |
     train = { stop: status.stop - 1, fraction: Math.min(1, Math.max(0, (now - leave(from)) / leg)) }
   }
   return { stops, status, train }
+}
+
+/**
+ * The train the rider is waiting for, on its own way to them: its run up to where they get on, and on to its next stop.
+ * Undefined when they are not waiting, and when the train starts at their station.
+ */
+export function awaitedRide(route: RouteItem, ride: Ride, now: NaiveTime): Ride | undefined {
+  const { status, stops } = ride
+  let at = -1
+  if (status.kind === "waiting") at = 0
+  else if (status.kind === "atStation" && stops[status.stop]!.isChange) at = status.stop
+  else if (status.kind === "moving" && stops[status.stop]!.walk) at = status.stop
+  const here = stops[at]
+  const ahead = stops[at + 1]
+  const train = here && route.trains.find((t) => t.trainNumber === here.trainNumber && t.originStationId === here.stationId)
+  if (!train || !ahead || train.isCancelled || route.isCancelled) return undefined
+
+  const run = train.routeStations.filter((s) => !s.cancelled)
+  const boards = run.findIndex((s) => s.stationId === train.originStationId)
+  if (boards < 1) return undefined
+  // The run has clock times only. Going back from the departure, a time far later than the one after it is of the day before.
+  let after = train.departureTime
+  const calls = run
+    .slice(0, boards + 1)
+    .reverse()
+    .map(({ stationId, arrivalTime }) => {
+      const time = naiveFromParts(dateKey(after), arrivalTime)
+      after = Math.min(after, time - after > HALF_DAY ? addDays(time, -1) : time)
+      return { stationId, time: after }
+    })
+    .reverse()
+  if (calls.some((c) => Number.isNaN(c.time))) return undefined
+
+  const [first, ...rest] = calls
+  const approach: Train = {
+    ...train,
+    originStationId: first!.stationId,
+    departureTime: first!.time,
+    stopStations: rest.map(({ stationId, time }, i) => ({
+      stationId,
+      arrivalTime: time,
+      departureTime: i === rest.length - 1 ? train.departureTime : time,
+      platform: 0,
+      platformChanged: false,
+      cancelled: false,
+    })),
+    destinationStationId: ahead.stationId,
+    arrivalTime: ahead.arrival ?? train.arrivalTime,
+    isLastStopChanged: false,
+  }
+  return rideProgress({ ...route, trains: [approach] }, now)
 }

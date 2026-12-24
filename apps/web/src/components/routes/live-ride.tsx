@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import { X } from "lucide-react"
 import type { RouteItem } from "@/lib/api/types"
-import { nextChange, rideProgress, stopKey, type RideStop } from "@/lib/ride"
+import { awaitedRide, nextChange, rideProgress, stopKey, type RideStop } from "@/lib/ride"
 import { naiveNow, setServerClock } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
@@ -58,9 +58,12 @@ export function LiveRide({
   }, [])
 
   const ride = rideProgress(route, now, left)
-  const { stops, status, train } = ride
+  const { stops, status } = ride
   // Also right when a stop is reached or left, so the train on the map does not wait there for the next tick.
-  const change = nextChange(ride, now)
+  // While the rider waits for a train: that train, on its way to them.
+  const awaited = awaitedRide(route, ride, now)
+  const changes = [ride, awaited].flatMap((r) => (r && nextChange(r, now)) ?? [])
+  const change = changes.length ? Math.min(...changes) : undefined
   useEffect(() => {
     const id = setTimeout(() => setNow(naiveNow()), Math.min(TICK_MS, change === undefined ? TICK_MS : change - now))
     return () => clearTimeout(id)
@@ -70,9 +73,10 @@ export function LiveRide({
   useEffect(() => {
     if (seenKey) onLeft(seenKey)
   }, [seenKey, onLeft])
-  const { stationId: from, trainNumber } = stops[train.stop]!
-  const to = stops[train.stop + 1]?.stationId
-  const { fraction } = train
+  const seenTrain = awaited ?? ride
+  const { stationId: from, trainNumber } = seenTrain.stops[seenTrain.train.stop]!
+  const to = seenTrain.stops[seenTrain.train.stop + 1]?.stationId
+  const { fraction } = seenTrain.train
   useEffect(() => onTrain({ trainNumber, from, to, fraction }), [onTrain, trainNumber, from, to, fraction])
   const stationName = (id: string) => stationNameById(id, locale) || t("ride.station", { id })
   const name = (stop: RideStop) => stationName(stop.stationId)
@@ -132,6 +136,7 @@ export function LiveRide({
       <Suspense fallback={<div className="mt-3 h-44 lg:h-56" />}>
         <RideMap
           ride={ride}
+          awaited={awaited}
           train={route.trains.find((tr) => tr.trainNumber === trainNumber)}
           dim={updatedAt === null || age > STALE_MS}
           cancelled={route.isCancelled}
