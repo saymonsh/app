@@ -142,10 +142,8 @@ export const en: Record<TranslationKey, string> = {
   "ride.change": "Change at {station}: train {number} leaves in {minutes} min",
   "ride.missed": "Because of the delay, the connecting train at {station} has already left. Pick another trip",
   "ride.arrived": "Arrived at {station}",
-  "ride.passed": "Passed",
   "ride.now": "Now",
   "ride.next": "Next",
-  "ride.expected": "Expected {time}",
   "ride.stale": "Not updated for {minutes} min. Position from the last update",
   "ride.lost": "This trip is not in the latest update. Position from the saved trip",
   "ride.cancelled": "The train was cancelled",
@@ -153,6 +151,8 @@ export const en: Record<TranslationKey, string> = {
   "ride.mapFailed": "The map did not load",
   "ride.mapWhole": "Whole trip",
   "ride.mapNear": "Near the train",
+  "ride.zoomIn": "Zoom in",
+  "ride.zoomOut": "Zoom out",
 
   "stations.stationTitle": "{station} train station",
 

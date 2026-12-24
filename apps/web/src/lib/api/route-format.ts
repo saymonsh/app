@@ -32,6 +32,7 @@ function formatTrain(train: ApiTrain): Train {
     originPlatformChanged: train.originPlatformChanged ?? false,
     destinationPlatformChanged: train.destPlatformChanged ?? false,
     delay: train.trainPosition?.calcDiffMinutes ?? 0,
+    ...(typeof train.trainPosition?.calcDiffMinutes !== "number" && { delayUnknown: true }),
     isCancelled: train.isCancelled ?? false,
     originCancelled: stationCancelled(train.orignStation),
     destinationCancelled: stationCancelled(train.destinationStation),
@@ -155,6 +156,22 @@ export function formatTravels(travels: ApiTravel[], requestedDate: string): Rout
     isMuchShorter: isMuchShorter(route, routes),
     overtakenBy: findOvertakingRoute(route, routes),
   }))
+}
+
+/**
+ * `routes` with the delay each train last had in `before`, where the feed stopped giving one. No delay is not "on time":
+ * taken as that, a late train would jump ahead on the ride's map by all of its delay.
+ */
+export function keepDelays(routes: RouteItem[], before: RouteItem[]): RouteItem[] {
+  const key = (train: Train) => `${train.trainNumber}@${train.departureTime}`
+  const known = new Map(before.flatMap((route) => route.trains.map((train) => [key(train), train.delay] as const)))
+  return routes.map((route) => {
+    if (!route.trains.some((train) => train.delayUnknown && known.get(key(train)))) return route
+    const trains = route.trains.map((train) =>
+      train.delayUnknown ? { ...train, delay: known.get(key(train)) ?? train.delay } : train,
+    )
+    return { ...route, trains, delay: trains[0]!.delay, arrivalDelay: trains.at(-1)!.delay }
+  })
 }
 
 /** Index of the route closest to `time` by departure (or arrival). */

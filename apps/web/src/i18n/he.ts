@@ -138,10 +138,8 @@ export const he = {
   "ride.change": "החלפה ב{station}: רכבת {number} יוצאת בעוד {minutes} דק׳",
   "ride.missed": "בעקבות העיכוב, רכבת ההמשך ב{station} כבר יצאה. כדאי לבחור נסיעה אחרת",
   "ride.arrived": "הגעת ל{station}",
-  "ride.passed": "עברנו",
   "ride.now": "עכשיו",
   "ride.next": "הבאה",
-  "ride.expected": "צפי {time}",
   "ride.stale": "המידע לא התעדכן {minutes} דק׳. המיקום לפי העדכון האחרון",
   "ride.lost": "הנסיעה לא מופיעה בעדכון האחרון. המיקום לפי המידע השמור",
   "ride.cancelled": "הרכבת בוטלה",
@@ -149,6 +147,8 @@ export const he = {
   "ride.mapFailed": "המפה לא נטענה",
   "ride.mapWhole": "כל הנסיעה",
   "ride.mapNear": "קרוב לרכבת",
+  "ride.zoomIn": "הגדלה",
+  "ride.zoomOut": "הקטנה",
 
   "stations.stationTitle": "תחנת רכבת {station}",
 
