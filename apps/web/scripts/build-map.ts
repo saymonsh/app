@@ -1,11 +1,11 @@
 // Cuts the background map (.map/<date>.pmtiles) into the parts that src/lib/map-file.ts reads, in public/map/<date>.
-// Runs before dev/build; both folders are gitignored. The file is too big for git, so a checkout without it downloads it
-// from our own GitHub release (Protomaps keeps only recent builds). A build that cannot get the right file fails;
+// Runs before dev/build; both folders are gitignored. The file is too big for the code branches, so a checkout without it downloads it
+// from this repository's map-data branch (Protomaps keeps only recent builds). A build that cannot get the right file fails;
 // dev (--optional) only warns, so it still starts with no network.
 //
 // A new map, with the pmtiles tool (github.com/protomaps/go-pmtiles) and a <date> that Protomaps still has:
 //   pmtiles extract https://build.protomaps.com/<date>.pmtiles .map/<date>.pmtiles --bbox=34.2,29.45,35.95,33.35 --maxzoom=14
-//   gh release create map-<date> .map/<date>.pmtiles --repo saymonsh/app --latest=false
+// add the file to the map-data branch (keep the old one while a deployed branch uses it; GitHub's limit is 100 MB a file),
 // then set MAP_DATE in src/lib/map-file.ts and SHA256 here (sha256sum). Data © OpenStreetMap contributors, ODbL.
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
@@ -13,7 +13,7 @@ import { dirname, resolve } from "node:path"
 import { MAP_DATE, PART } from "../src/lib/map-file"
 
 const SHA256 = "928718fb9cf4de5e1f123cfa87208addea5f8c2939425176413d61dc2f036a2d"
-const url = `https://github.com/saymonsh/app/releases/download/map-${MAP_DATE}/${MAP_DATE}.pmtiles`
+const url = `https://raw.githubusercontent.com/saymonsh/app/map-data/${MAP_DATE}.pmtiles`
 
 const source = resolve(import.meta.dir, `../.map/${MAP_DATE}.pmtiles`)
 const maps = resolve(import.meta.dir, "../public/map")

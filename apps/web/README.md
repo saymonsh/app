@@ -41,7 +41,7 @@ environment: put the variable in `apps/web/.dev.vars` (gitignored), or run with 
 
 ### Ride map background
 
-The live ride's background map (~93 MB) is not in git. `dev` and `build` download it once from the `map-<date>` release of
+The live ride's background map (~93 MB) is kept out of the code branches. `dev` and `build` download it once from the `map-data` branch of
 `saymonsh/app` into `.map/`, check its sha256 and cut it into `public/map/`. `build` fails if it cannot get the right file;
 `dev` only warns. `scripts/build-map.ts` explains how to publish a newer map.
 
