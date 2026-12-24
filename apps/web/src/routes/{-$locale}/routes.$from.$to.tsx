@@ -318,8 +318,13 @@ function RoutesPage() {
     ride && ride.route.id === search.trip && naiveNow() < addMinutes(ride.route.arrivalTime, ride.route.arrivalDelay)
       ? ride.route
       : undefined
-  // Not hours ahead: a refresh in the background is a request to the railway nobody looks at.
-  const riding = !!underway && naiveNow() > addMinutes(underway.departureTime, -60)
+  // Around the ride only: a refresh in the background is a request to the railway nobody looks at. An hour past the
+  // planned arrival still counts, since the delay saved with the ride can be an old one.
+  const riding =
+    !!ride &&
+    ride.route.id === search.trip &&
+    naiveNow() > addMinutes(ride.route.departureTime, -60) &&
+    naiveNow() < addMinutes(ride.route.arrivalTime, 60)
   const query = useQuery({ ...routesQueryOptions(baseSearch), ...routesRefresh(riding && !search.day) })
   const routes = query.data?.routes ?? []
   const resultType = query.data?.resultType ?? "normal"

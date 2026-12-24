@@ -1,7 +1,8 @@
 import { queryOptions } from "@tanstack/react-query"
 import { findRoutes, apiHourFor } from "./find-routes"
 import { dateKey, naiveNow } from "@/lib/time"
-import type { RoutesSearch } from "./types"
+import { keepDelays } from "./route-format"
+import type { RoutesResult, RoutesSearch } from "./types"
 
 const REFETCH_INTERVAL_MS = 60_000
 /** After a refresh that failed, during a ride: its position is only as good as the last delay. */
@@ -31,8 +32,11 @@ export function routesQueryOptions(search: RoutesSearch) {
       normalized.hour,
       normalized.hideSlowTrains,
     ],
-    queryFn: ({ client, queryKey }) =>
-      findRoutes({ data: { ...normalized, refresh: client.getQueryData(queryKey) !== undefined } }),
+    queryFn: async ({ client, queryKey }) => {
+      const before = client.getQueryData<RoutesResult>(queryKey)
+      const result = await findRoutes({ data: { ...normalized, refresh: before !== undefined } })
+      return before ? { ...result, routes: keepDelays(result.routes, before.routes) } : result
+    },
     staleTime: normalized.date === dateKey(naiveNow()) ? TODAY_STALE_MS : FUTURE_STALE_MS,
     gcTime: 30 * 60_000,
     // One more go in the browser; on the server the page is waiting, and it renders its own retry button.
