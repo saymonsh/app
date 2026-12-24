@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import type { Map as LeafletMap, LatLng, LayerGroup, Point, ZoomAnimEvent } from "leaflet"
 import { LocateFixed, Map as MapIcon } from "lucide-react"
 import "leaflet/dist/leaflet.css"
@@ -21,6 +21,8 @@ const TRAIN_WIDTH_M = 2.82
 const TRAIN_MIN_PX = 4
 /** Further out than this the train is too short to make out: a dot, and only the main stations have their names. */
 const TRAIN_MIN_ZOOM = 15.5
+/** The track the train has already covered: the ride's blue, but lighter. */
+const BEHIND = "color-mix(in srgb, var(--color-brand) 50%, white)"
 /** How much turning is one zoom level: one notch of a mouse wheel. */
 const WHEEL_PX = 120
 /** How fast the map closes in on the zoom the wheel asked for. */
@@ -145,6 +147,10 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
     pane.appendChild(svg)
     const mapPane = m.getPane("mapPane")!
     const all = <E extends Element>(name: string) => Array.from(svg.querySelectorAll<E>(`[data-part="${name}"]`))
+    const ahead = all("leg")
+    const behind = all("behind")
+    let legs: { line: string; walk: boolean }[] = []
+    let split: string[] = []
     const [casing] = all<SVGElement>("casing")
     const cars = all<SVGElement>("car")
     const [dot] = all<SVGElement>("dot")
@@ -180,8 +186,8 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       const ground = `${m.getZoom()},${m.getPixelOrigin()}`
       if (ground !== laid) {
         laid = ground
-        const legs = rideLegs(latest.current)
-        all("leg").forEach((leg, i) => leg.setAttribute("points", list(legs[i]?.line ?? [])))
+        legs = rideLegs(latest.current).map(({ line, walk }) => ({ line: list(line), walk }))
+        split = []
         all<SVGElement>("station").forEach((dot, i) => {
           const p = stationPoint(latest.current.stops[i]!.stationId)
           dot.style.display = p ? "" : "none"
@@ -190,6 +196,18 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
           dot.setAttribute("cy", String(pixels(p).y))
         })
       }
+      // What is behind the train is drawn apart from what is ahead of it. Only the leg under the train changes as it moves.
+      const at = shown
+      legs.forEach(({ line, walk }, i) => {
+        const from = path.stops[i]!
+        const to = path.stops[i + 1]!
+        const state = walk || at <= from ? "ahead" : at >= to ? "behind" : at.toFixed(1)
+        if (state === split[i]) return
+        split[i] = state
+        const under = state !== "ahead" && state !== "behind"
+        ahead[i]?.setAttribute("points", under ? list(pathPart(path, at, to)) : state === "ahead" ? line : "")
+        behind[i]?.setAttribute("points", under ? list(pathPart(path, from, at)) : state === "behind" ? line : "")
+      })
       const middle = pixels(pathPart(path, shown, shown)[0]!)
       const key = `${middle.x.toFixed(1)},${middle.y.toFixed(1)},${ground},${m.getSize()}`
       if (key === drawn) return
@@ -434,21 +452,20 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
         >
           {/* The line and the stations are in the same drawing as the train, so they move as one. */}
           {rideLegs(ride).map((leg, i) => (
-            <polyline
-              key={i}
-              data-part="leg"
-              stroke={
-                cancelled
-                  ? "var(--color-danger)"
-                  : leg.walk
-                    ? "var(--color-muted)"
-                    : leg.passed
-                      ? "color-mix(in srgb, var(--color-brand) 50%, white)"
-                      : "var(--color-brand)"
-              }
-              strokeWidth={leg.walk || !whole ? 3 : 5}
-              strokeDasharray={leg.walk ? "1 7" : cancelled ? "8 6" : undefined}
-            />
+            <Fragment key={i}>
+              <polyline
+                data-part="behind"
+                stroke={cancelled ? "var(--color-danger)" : BEHIND}
+                strokeWidth={whole ? 5 : 3}
+                strokeDasharray={cancelled ? "8 6" : undefined}
+              />
+              <polyline
+                data-part="leg"
+                stroke={`var(--color-${cancelled ? "danger" : leg.walk ? "muted" : "brand"})`}
+                strokeWidth={leg.walk || !whole ? 3 : 5}
+                strokeDasharray={leg.walk ? "1 7" : cancelled ? "8 6" : undefined}
+              />
+            </Fragment>
           ))}
           {ride.stops.map((stop, i) => (
             <circle

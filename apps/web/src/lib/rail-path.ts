@@ -157,8 +157,6 @@ export function pathPart({ line, at }: RidePath, from: number, to: number): LatL
   return [point(from), ...line.filter((_, i) => at[i]! > from && at[i]! < to), point(to)]
 }
 
-/** The ride's legs for drawing: the line, whether it is walked, and whether the train is already past it. */
+/** The ride's legs for drawing: the line, and whether it is walked. */
 export const rideLegs = (ride: Ride) =>
-  ride.stops
-    .slice(1)
-    .map((ahead, i) => ({ line: rideLeg(ride.stops[i]!, ahead) ?? [], walk: ahead.walk, passed: i < ride.train.stop }))
+  ride.stops.slice(1).map((ahead, i) => ({ line: rideLeg(ride.stops[i]!, ahead) ?? [], walk: ahead.walk }))
