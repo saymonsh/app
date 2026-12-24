@@ -130,7 +130,12 @@ export function LiveRide({
       )}
 
       <Suspense fallback={<div className="mt-3 h-44 lg:h-56" />}>
-        <RideMap ride={ride} dim={updatedAt === null || age > STALE_MS} cancelled={route.isCancelled} />
+        <RideMap
+          ride={ride}
+          train={route.trains.find((tr) => tr.trainNumber === trainNumber)}
+          dim={updatedAt === null || age > STALE_MS}
+          cancelled={route.isCancelled}
+        />
       </Suspense>
 
       <p className="mt-2 text-[12px] text-muted">{t("ride.estimate")}</p>

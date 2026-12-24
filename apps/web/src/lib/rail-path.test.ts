@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { RouteItem, Train } from "@/lib/api/types"
 import { naiveFromParts } from "@/lib/time"
-import { legPath, meters, pathPart, ridePath, standing, stationPoint, trainMeters, travelled } from "./rail-path"
+import { legPath, meters, pathPart, restOfRun, ridePath, standing, stationPoint, trainMeters, travelled } from "./rail-path"
 import { rideProgress } from "./ride"
 import tracks from "./rail-tracks.json"
 
@@ -151,5 +151,20 @@ describe("rail-path", () => {
       trains: [train(1, "3700", "4600", "10:00", "10:06"), train(2, "4600", "680", "10:20", "10:40")],
     } as RouteItem
     expect(place(change, "10:03").path.stops[1]).toBeCloseTo(length(legPath("3700", "4600")!))
+  })
+  test("the rest of a train's run: up to where the rider gets on, and on from where they get off", () => {
+    const train = (lastStopId: string) =>
+      ({
+        originStationId: "3300",
+        destinationStationId: "4600",
+        lastStopId,
+        routeStations: ["2300", "3300", "3500", "4600", "4900", "7300"].map((stationId) => ({ stationId })),
+      }) as unknown as Train
+    const [before, after] = restOfRun(train("7300"))
+    expect([before!.at(0), before!.at(-1)]).toEqual([stationPoint("2300"), stationPoint("3300")])
+    expect([after!.at(0), after!.at(-1)]).toEqual([stationPoint("4600"), stationPoint("7300")])
+    // Ends early: at a stop past the rider's, and at one before it.
+    expect(restOfRun(train("4900"))[1]!.at(-1)).toEqual(stationPoint("4900"))
+    expect(restOfRun(train("3500"))).toHaveLength(1)
   })
 })

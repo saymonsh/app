@@ -1,4 +1,5 @@
 import tracks from "@/lib/rail-tracks.json"
+import type { Train } from "@/lib/api/types"
 import { leave, reach, type Ride } from "@/lib/ride"
 import type { NaiveTime } from "@/lib/time"
 
@@ -155,6 +156,22 @@ export function pathPart({ line, at }: RidePath, from: number, to: number): LatL
     return [a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share]
   }
   return [point(from), ...line.filter((_, i) => at[i]! > from && at[i]! < to), point(to)]
+}
+
+/** The track a train covers without the rider: from where it starts to where they get on, and from where they get off to its end. */
+export function restOfRun(train: Train): LatLon[][] {
+  const run = train.routeStations.map((s) => s.stationId)
+  const on = run.indexOf(train.originStationId)
+  const off = run.indexOf(train.destinationStationId)
+  if (on === -1 || off === -1) return []
+  const track = (ids: string[]) => {
+    const known = ids.filter(stationPoint)
+    return known.slice(1).flatMap((id, i) => legPath(known[i]!, id)!)
+  }
+  // A train that now ends early goes no further than that.
+  return [run.slice(0, on + 1), run.slice(off, run.lastIndexOf(train.lastStopId) + 1)]
+    .map(track)
+    .filter((line) => line.length > 0)
 }
 
 /** The ride's legs for drawing: the line, and whether it is walked. */

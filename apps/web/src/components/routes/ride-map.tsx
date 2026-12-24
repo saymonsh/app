@@ -2,9 +2,10 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import type { Map as LeafletMap, LatLng, LayerGroup, Point, ZoomAnimEvent } from "leaflet"
 import { LocateFixed, Map as MapIcon } from "lucide-react"
 import "leaflet/dist/leaflet.css"
+import type { Train } from "@/lib/api/types"
 import type { Ride } from "@/lib/ride"
 import { mapFile } from "@/lib/map-file"
-import { pathPart, rideLegs, ridePath, stationPoint, trainMeters, type LatLon } from "@/lib/rail-path"
+import { pathPart, restOfRun, rideLegs, ridePath, stationPoint, trainMeters, type LatLon } from "@/lib/rail-path"
 import { naiveSkew } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
@@ -42,7 +43,18 @@ type ZoomableMap = LeafletMap & {
 // A street map under the ride, in greys so the ride's line stands out. The map is our own file (lib/map-file.ts).
 // Leaflet touches window on import, so it loads in the browser only (the page is rendered on the server first).
 // Default export: live-ride.tsx loads this file (and Leaflet with it) only when a ride is open.
-export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boolean; cancelled: boolean }) {
+export default function RideMap({
+  ride,
+  train: running,
+  dim,
+  cancelled,
+}: {
+  ride: Ride
+  /** The train the rider is on, or waits for */
+  train: Train | undefined
+  dim: boolean
+  cancelled: boolean
+}) {
   const t = useT()
   const locale = useLocale()
   // Near: the map runs along with the train. Whole: the full trip.
@@ -60,9 +72,15 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
   const trip = ride.stops.map((s) => s.stationId).join(",")
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the path depends on the stations only
   const path = useMemo(() => ridePath(ride), [trip])
+  // The rest of that train's run, before and after the rider's part of it.
+  const run = running && [running.trainNumber, running.lastStopId, ...running.routeStations.map((s) => s.stationId)].join(",")
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- depends on the stations only
+  const rest = useMemo(() => (running ? restOfRun(running) : []), [run])
   // The train is moved between renders, from the latest ride.
   const latest = useRef(ride)
   latest.current = ride
+  const latestRest = useRef(rest)
+  latestRest.current = rest
 
   useEffect(() => {
     let gone = false
@@ -159,6 +177,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
     let before = 0
     let drawn = ""
     let laid = ""
+    let laidRest: LatLon[][] | undefined
     let zooming = false
     /** The map runs along with the train, until it is dragged. */
     let held = !whole
@@ -184,10 +203,12 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
           .join(" ")
       // The line and the stations stay put on the map; only a new zoom or a map set up afresh moves them.
       const ground = `${m.getZoom()},${m.getPixelOrigin()}`
-      if (ground !== laid) {
+      if (ground !== laid || latestRest.current !== laidRest) {
         laid = ground
+        laidRest = latestRest.current
         legs = rideLegs(latest.current).map(({ line, walk }) => ({ line: list(line), walk }))
         split = []
+        all("rest").forEach((line, i) => line.setAttribute("points", list(laidRest?.[i] ?? [])))
         all<SVGElement>("station").forEach((dot, i) => {
           const p = stationPoint(latest.current.stops[i]!.stationId)
           dot.style.display = p ? "" : "none"
@@ -451,6 +472,8 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
           strokeLinejoin="round"
         >
           {/* The line and the stations are in the same drawing as the train, so they move as one. */}
+          {!cancelled &&
+            rest.map((_, i) => <polyline key={i} data-part="rest" stroke={BEHIND} strokeWidth="3" strokeDasharray="5 8" />)}
           {rideLegs(ride).map((leg, i) => (
             <Fragment key={i}>
               <polyline
