@@ -43,12 +43,12 @@ function PrivacyPage() {
           and are not linked to you.
         </p>
         <p className="site-page-content-text">
+          You always can opt out from this data collection by disabling the "Telemetry" option in the app's settings.
+        </p>
+        <p className="site-page-content-text">
           The website also uses Sentry to monitor errors, without session replays. It collects error details, browser and device
           information, your IP address, cookies (without sign-in details) and the address of the page where the error occurred,
           which can include the route you searched for.
-        </p>
-        <p className="site-page-content-text">
-          You always can opt out from this data collection by disabling the "Telemetry" option in the app's settings.
         </p>
         <h2 className="site-page-content-subtitle">Better Rail Live</h2>
         <p className="site-page-content-text">
@@ -122,14 +122,14 @@ function PrivacyPage() {
         (Session Replay) של הפעלות שבהן אירעה שגיאה. ההקלטות מתעדות את מסכי האפליקציה בלבד, ללא שמע, ואינן משויכות אליך.
       </p>
       <p className="site-page-content-text">
-        גם באתר אנו משתמשים ב-Sentry כדי לנטר שגיאות, ללא הקלטות מסך. הוא אוסף את פרטי השגיאה, מידע על הדפדפן והמכשיר, כתובת IP,
-        עוגיות (ללא פרטי התחברות) ואת כתובת העמוד שבו אירעה השגיאה, שיכולה לכלול את המסלול שחיפשת.
-      </p>
-      <p className="site-page-content-text">
         חיפושי המסלולים באפליקציה ובאתר עוברים דרך השרתים שלנו לרכבת ישראל, אך אינם נשמרים אצלנו (ראו "מקורות המידע" למטה). מידע
         אישי אשר מוזן באפליקציה לא עובר אלינו.
       </p>
       <p className="site-page-content-text">תמיד ניתן לבטל את איסוף הנתונים על ידי השבתת האפשרות "טלמטריה" בהגדרות האפליקציה</p>
+      <p className="site-page-content-text">
+        גם באתר אנו משתמשים ב-Sentry כדי לנטר שגיאות, ללא הקלטות מסך. הוא אוסף את פרטי השגיאה, מידע על הדפדפן והמכשיר, כתובת IP,
+        עוגיות (ללא פרטי התחברות) ואת כתובת העמוד שבו אירעה השגיאה, שיכולה לכלול את המסלול שחיפשת.
+      </p>
       <h2 className="site-page-content-subtitle">Better Rail Live</h2>
       <p className="site-page-content-text">באפליקציה ניתן לקבל עדכונים חיים על נסיעה ספציפית ברכבת.</p>
       <p className="site-page-content-text">
