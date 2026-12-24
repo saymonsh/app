@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { Map as LeafletMap, LatLng, LayerGroup, Point, ZoomAnimEvent } from "leaflet"
-import { Route, TrainFront } from "lucide-react"
+import { LocateFixed, Map as MapIcon } from "lucide-react"
 import "leaflet/dist/leaflet.css"
 import type { Ride } from "@/lib/ride"
 import { mapFile } from "@/lib/map-file"
@@ -372,7 +372,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       <div className="mb-1.5 flex justify-end gap-1">
         {([false, true] as const).map((view) => {
           const name = t(view ? "ride.mapWhole" : "ride.mapNear")
-          const Icon = view ? Route : TrainFront
+          const Icon = view ? MapIcon : LocateFixed
           return (
             <Tooltip key={name} label={name}>
               <button
