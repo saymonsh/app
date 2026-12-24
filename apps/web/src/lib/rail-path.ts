@@ -1,9 +1,10 @@
 import tracks from "@/lib/rail-tracks.json"
-import type { Ride } from "@/lib/ride"
+import { leave, reach, type Ride } from "@/lib/ride"
+import type { NaiveTime } from "@/lib/time"
 
-// Where to draw the train on the map: on the track between its last stop and the next one, at the time fraction from ride.ts.
+// Where to draw the train on the map: on the track between its last stop and the next one, by the expected times from ride.ts.
 // Tracks come from scripts/build-rail-tracks.ts (© OpenStreetMap contributors, ODbL).
-// ponytail: the time fraction is used as a distance fraction, so the train moves at one even speed along each leg.
+// ponytail: between two stops the train speeds up, runs at one even speed and slows down; real speed limits are not known.
 
 export type LatLon = [number, number]
 
@@ -66,19 +67,6 @@ export function legPath(a: string, b: string): LatLon[] | undefined {
   return path
 }
 
-/** The point at a share of the way along a line, by distance. */
-export function pointAlong(line: LatLon[], fraction: number): LatLon {
-  let left = length(line) * Math.min(1, Math.max(0, fraction))
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1]!,
-      b = line[i]!,
-      m = meters(a, b)
-    if (left <= m && m > 0) return [a[0] + ((b[0] - a[0]) * left) / m, a[1] + ((b[1] - a[1]) * left) / m]
-    left -= m
-  }
-  return line[line.length - 1]!
-}
-
 /** The line between two stops of a ride: along the track, or straight across a walk between two stations. */
 export function rideLeg(here: { stationId: string }, ahead: { stationId: string; walk: boolean }) {
   if (!ahead.walk) return legPath(here.stationId, ahead.stationId)
@@ -87,18 +75,68 @@ export function rideLeg(here: { stationId: string }, ahead: { stationId: string;
   return a && b ? [a, b] : undefined
 }
 
-/** Where the train is on the map now, and the track it is on (empty when it stands at a station). */
-export function trainOnMap(ride: Ride): { at: LatLon; track: LatLon[] } | undefined {
-  const { stop, fraction } = ride.train
+/** The whole trip as one line, with how far along it (in metres) each point and each stop is. */
+export interface RidePath {
+  line: LatLon[]
+  at: number[]
+  stops: number[]
+}
+
+export function ridePath(ride: Ride): RidePath {
+  const first = ride.stops[0] && stationPoint(ride.stops[0].stationId)
+  const path: RidePath = { line: first ? [first] : [], at: first ? [0] : [], stops: [0] }
+  ride.stops.slice(1).forEach((ahead, i) => {
+    for (const p of rideLeg(ride.stops[i]!, ahead) ?? []) {
+      const last = path.line.at(-1)
+      const m = last ? meters(last, p) : 0
+      if (last && m === 0) continue
+      path.at.push((path.at.at(-1) ?? 0) + m)
+      path.line.push(p)
+    }
+    path.stops.push(path.at.at(-1) ?? 0)
+  })
+  return path
+}
+
+const RAMP_MS = 60_000
+
+/** The share of the way covered after `t` of a leg that takes `total`: from standing, up to speed, and back to standing. */
+export function travelled(t: number, total: number): number {
+  if (t <= 0) return 0
+  if (t >= total) return 1
+  const ramp = Math.min(RAMP_MS, total / 3)
+  if (t > total / 2) return 1 - travelled(total - t, total)
+  return (t < ramp ? (t * t) / (2 * ramp) : t - ramp / 2) / (total - ramp)
+}
+
+/** How far along the path the train is, in metres. Undefined on a stretch between stations that are not on the map. */
+export function trainMeters(ride: Ride, path: RidePath, now: NaiveTime): number | undefined {
+  const { stop } = ride.train
   const here = ride.stops[stop],
     ahead = ride.stops[stop + 1]
-  if (!here) return undefined
-  if (!ahead || fraction <= 0) {
-    const at = stationPoint(here.stationId)
-    return at && { at, track: [] }
+  if (!here || !stationPoint(here.stationId)) return undefined
+  const from = path.stops[stop]!
+  if (ride.status.kind !== "moving" || !ahead) return from
+  if (!stationPoint(ahead.stationId)) return undefined
+  const start = leave(here),
+    total = reach(ahead) - start,
+    way = path.stops[stop + 1]! - from
+  // A walk between two stations goes at one pace.
+  if (ahead.walk) return from + way * Math.min(1, Math.max(0, (now - start) / Math.max(1, total)))
+  return from + way * travelled(now - start, total)
+}
+
+/** The part of the path between two distances along it. */
+export function pathPart({ line, at }: RidePath, from: number, to: number): LatLon[] {
+  const point = (m: number): LatLon => {
+    const i = at.findIndex((d) => d >= m)
+    if (i <= 0) return line[i === 0 ? 0 : line.length - 1]!
+    const a = line[i - 1]!,
+      b = line[i]!,
+      share = (m - at[i - 1]!) / (at[i]! - at[i - 1]!)
+    return [a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share]
   }
-  const track = rideLeg(here, ahead)
-  return track && { at: pointAlong(track, fraction), track }
+  return [point(from), ...line.filter((_, i) => at[i]! > from && at[i]! < to), point(to)]
 }
 
 /** The ride's legs for drawing: the line, whether it is walked, and whether the train is already past it. */

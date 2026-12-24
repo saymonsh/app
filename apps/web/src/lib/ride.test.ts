@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { RouteItem, Train } from "@/lib/api/types"
 import { naiveFromParts } from "@/lib/time"
-import { rideProgress, sameTrip, stopKey } from "./ride"
+import { nextChange, rideProgress, sameTrip, stopKey } from "./ride"
 
 const at = (time: string) => naiveFromParts("2026-12-21", time)
 const train = (
@@ -161,6 +161,14 @@ describe("rideProgress", () => {
       ],
     } as unknown as RouteItem
     expect(rideProgress(short, at("10:10")).status).toEqual({ kind: "missedChange", stop: 1 })
+  })
+  test("knows when the next stop is reached or left", () => {
+    const one = { trains: [train(1, "3700", "8600", "10:00", "10:20", 2, [["4600", "10:06", "10:07"]])] } as RouteItem
+    const next = (time: string) => nextChange(rideProgress(one, at(time)), at(time))
+    expect(next("09:50")).toBe(at("10:02"))
+    expect(next("10:03")).toBe(at("10:08"))
+    expect(next("10:08")).toBe(at("10:09"))
+    expect(next("10:22")).toBeUndefined()
   })
   test("never counts down to 0 minutes", () => {
     expect(rideProgress(route, naiveFromParts("2026-12-21", "10:01") + 40_000).status).toEqual({ kind: "waiting", minutes: 1 })

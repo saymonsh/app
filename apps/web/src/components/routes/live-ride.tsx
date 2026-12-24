@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import { TrainFront, X } from "lucide-react"
 import type { RouteItem } from "@/lib/api/types"
-import { rideProgress, stopKey, type RideStop } from "@/lib/ride"
+import { nextChange, rideProgress, stopKey, type RideStop } from "@/lib/ride"
 import { formatClock, naiveNow, setServerClock, type NaiveTime } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
@@ -35,10 +35,6 @@ export function LiveRide({
   const t = useT()
   const locale = useLocale()
   const [now, setNow] = useState(() => naiveNow())
-  useEffect(() => {
-    const id = setInterval(() => setNow(naiveNow()), TICK_MS)
-    return () => clearInterval(id)
-  }, [])
   // The position comes from the clock, so a device clock minutes off moves the train as far. The server's clock is
   // read from a small file of this site (no request to the railway).
   useEffect(() => {
@@ -52,6 +48,12 @@ export function LiveRide({
 
   const ride = rideProgress(route, now, left)
   const { stops, status, train } = ride
+  // Also right when a stop is reached or left, so the train on the map does not wait there for the next tick.
+  const change = nextChange(ride, now)
+  useEffect(() => {
+    const id = setTimeout(() => setNow(naiveNow()), Math.min(TICK_MS, change === undefined ? TICK_MS : change - now))
+    return () => clearTimeout(id)
+  }, [now, change])
   const seen = stops.map((s) => s.state).lastIndexOf("passed")
   const seenKey = seen > stops.findIndex((s) => stopKey(s) === left) ? stopKey(stops[seen]!) : null
   useEffect(() => {

@@ -1,11 +1,22 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { Map as LeafletMap, LayerGroup, Point } from "leaflet"
 import "leaflet/dist/leaflet.css"
 import type { Ride } from "@/lib/ride"
 import { mapFile } from "@/lib/map-file"
-import { rideLegs, stationPoint, trainOnMap } from "@/lib/rail-path"
+import { pathPart, rideLegs, ridePath, stationPoint, trainMeters, type LatLon } from "@/lib/rail-path"
+import { naiveSkew } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
+import { cn } from "@/lib/cn"
+
+/** Close enough to see the train move: about 4 m a pixel. */
+const FOLLOW_ZOOM = 15
+/** The train is drawn at about its real length, but never shorter than this many pixels. */
+const TRAIN_M = 200
+const TRAIN_PX = 30
+const CARS = 3
+/** How fast the train on screen closes in on a position that jumped (a new delay). */
+const GLIDE_MS = 500
 
 // A street map under the ride, in greys so the ride's line stands out. The map is our own file (lib/map-file.ts).
 // Leaflet touches window on import, so it loads in the browser only (the page is rendered on the server first).
@@ -13,7 +24,7 @@ import { useLocale, useT } from "@/i18n"
 export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boolean; cancelled: boolean }) {
   const t = useT()
   const locale = useLocale()
-  // Near: the leg the train is on, close enough that stations a few hundred metres apart stand apart. Whole: the full trip.
+  // Near: the map runs along with the train. Whole: the full trip.
   const [whole, setWhole] = useState(false)
   const [zoom, setZoom] = useState(0)
   const [, setSize] = useState<Point>()
@@ -21,6 +32,11 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
   const box = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<{ m: LeafletMap; layer: LayerGroup; L: typeof import("leaflet") } | null>(null)
   const trip = ride.stops.map((s) => s.stationId).join(",")
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the path depends on the stations only
+  const path = useMemo(() => ridePath(ride), [trip])
+  // The train is moved between renders, from the latest ride.
+  const latest = useRef(ride)
+  latest.current = ride
 
   useEffect(() => {
     let gone = false
@@ -60,28 +76,128 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
   useEffect(() => {
     if (!map) return
     const { L, m } = map
-    const legs = rideLegs(ride)
-    const near = [ride.stops[here], ride.stops[here + 1]]
-      .flatMap((s) => (s ? [stationPoint(s.stationId)] : []))
-      .filter((p) => !!p)
-    const points = whole || !near.length ? legs.flatMap((leg) => leg.line) : [...near, ...(legs[here]?.line ?? [])]
-    const fit = (animate?: boolean) =>
-      m.fitBounds(L.latLngBounds(points.length ? points : [[31.5, 34.9]]), {
+    if (!whole) {
+      // Held on the train by the effect below, so a finger on the map scrolls the page.
+      m.dragging.disable()
+      return () => void m.dragging.enable()
+    }
+    const points = path.line.length ? path.line : ([[31.5, 34.9]] as LatLon[])
+    const fit = () =>
+      m.fitBounds(L.latLngBounds(points), {
         paddingTopLeft: [20, 20],
         paddingBottomRight: [20, 28],
         maxZoom: 14,
-        animate,
+        animate: false,
       })
     fit()
     // The window changed size: fit at once, then draw again so the names are placed for the new size.
     const onResize = () => {
-      fit(false)
+      fit()
       setSize(m.getSize())
     }
     m.on("resize", onResize)
     return () => void m.off("resize", onResize)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- refit when the view or the train's leg changes, not on every update
-  }, [map, whole, here, trip])
+  }, [map, whole, path])
+
+  // The train itself: moved every frame along the track, with the map under it in the near view.
+  const train = useRef<SVGSVGElement>(null)
+  useEffect(() => {
+    if (!map || !train.current) return
+    const { m } = map
+    const svg = train.current
+    const pane = m.getPane("train") ?? m.createPane("train")
+    pane.style.zIndex = "620" // over the stations, under their names
+    pane.appendChild(svg)
+    const mapPane = m.getPane("mapPane")!
+    const [casing, ...cars] = Array.from(svg.querySelectorAll("polyline"))
+    const walker = svg.querySelector("circle")!
+    const skew = naiveSkew()
+    let shown: number | undefined
+    let before = 0
+    let drawn = ""
+    let zooming = false
+
+    const draw = (time: number) => {
+      if (zooming) return
+      const target = trainMeters(latest.current, path, Date.now() + skew)
+      svg.style.display = target === undefined ? "none" : ""
+      if (target === undefined) {
+        shown = undefined
+        return
+      }
+      shown = shown === undefined ? target : target + (shown - target) * Math.exp(-(time - before) / GLIDE_MS)
+      before = time
+      if (!whole && drawn === "") m.setView(pathPart(path, shown, shown)[0]!, FOLLOW_ZOOM, { animate: false })
+
+      // Not latLngToLayerPoint, which rounds to whole pixels: at this pace the train would tick from one to the next.
+      const pixels = (p: LatLon) => m.project(p).subtract(m.getPixelOrigin())
+      const middle = pixels(pathPart(path, shown, shown)[0]!)
+      const key = `${middle.x.toFixed(1)},${middle.y.toFixed(1)},${m.getZoom()},${m.getSize()}`
+      if (key === drawn) return
+      drawn = key
+
+      if (!whole) {
+        const off = middle.subtract(m.containerPointToLayerPoint(m.getSize().divideBy(2)))
+        const step = off.round()
+        if (step.x || step.y) m.panBy(step, { animate: false })
+        // Leaflet moves by whole pixels; the rest is added on top.
+        mapPane.style.translate = `${step.x - off.x}px ${step.y - off.y}px`
+      }
+
+      const perPixel = (40075016 * Math.cos((m.getCenter().lat * Math.PI) / 180)) / 2 ** (m.getZoom() + 8)
+      const size = Math.min(Math.max(TRAIN_M, TRAIN_PX * perPixel), path.at.at(-1) ?? 0)
+      const back = Math.min(Math.max(0, shown - size / 2), (path.at.at(-1) ?? 0) - size)
+      const points = (from: number, to: number) =>
+        pathPart(path, from, to)
+          .map((p) => pixels(p))
+          .map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`)
+          .join(" ")
+      const { stops, train: position, status } = latest.current
+      const onFoot = status.kind === "moving" && !!stops[position.stop + 1]?.walk
+      walker.style.display = onFoot ? "" : "none"
+      walker.setAttribute("cx", String(middle.x))
+      walker.setAttribute("cy", String(middle.y))
+      casing!.style.display = onFoot ? "none" : ""
+      // The round ends of a stroke reach half its width past the line: 3 px a car, and 1 px between cars.
+      const inset = 4 * perPixel
+      casing!.setAttribute("points", points(back + inset, back + size - inset))
+      cars.forEach((car, i) => {
+        car.style.display = onFoot ? "none" : ""
+        car.setAttribute("points", points(back + (size * i) / CARS + inset, back + (size * (i + 1)) / CARS - inset))
+      })
+    }
+
+    const onZoomStart = () => {
+      zooming = true
+      svg.style.visibility = "hidden"
+    }
+    const onZoomEnd = () => {
+      zooming = false
+      svg.style.visibility = ""
+      draw(performance.now())
+    }
+    m.on("zoomstart", onZoomStart)
+    m.on("zoomend", onZoomEnd)
+    draw(performance.now())
+
+    let frame = 0
+    let timer: ReturnType<typeof setInterval> | undefined
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) timer = setInterval(() => draw(performance.now()), 15_000)
+    else {
+      const run = (time: number) => {
+        draw(time)
+        frame = requestAnimationFrame(run)
+      }
+      frame = requestAnimationFrame(run)
+    }
+    return () => {
+      cancelAnimationFrame(frame)
+      clearInterval(timer)
+      m.off("zoomstart", onZoomStart)
+      m.off("zoomend", onZoomEnd)
+      mapPane.style.translate = ""
+    }
+  }, [map, whole, path])
 
   useEffect(() => {
     if (!map) return
@@ -112,29 +228,24 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
         fillColor: "#fff",
         fillOpacity: 1,
       }).addTo(layer)
-      if (!big && i !== here + 1) return
+      if (whole && !big && i !== here + 1) return
+      const label = (direction: "left" | "right") => {
+        marker.bindTooltip(stationNameById(s.stationId, locale), {
+          permanent: true,
+          direction,
+          offset: [direction === "right" ? 6 : -6, 0],
+          className: "ride-map-name",
+        })
+      }
+      // Running with the train, stations come and go one at a time: every name fits.
+      if (!whole) return label("right")
       const { x, y } = m.latLngToContainerPoint(p)
       // A name at the top edge, or down on the credit line, would be cut or covered: leave it out (the fit keeps 30px free below).
       if (y < 14 || y > m.getSize().y - 24) return
       if (named.some((n) => Math.abs(n.y - y) < 28 && Math.abs(n.x - x) < 150)) return
       named.push({ x, y })
-      marker.bindTooltip(stationNameById(s.stationId, locale), {
-        permanent: true,
-        direction: x < m.getSize().x / 2 ? "right" : "left",
-        offset: [x < m.getSize().x / 2 ? 6 : -6, 0],
-        className: "ride-map-name",
-      })
+      label(x < m.getSize().x / 2 ? "right" : "left")
     })
-    const at = trainOnMap(ride)?.at
-    if (at)
-      L.circleMarker(at, {
-        radius: 9,
-        color: "#fff",
-        weight: 3,
-        fillColor: dim ? css("--color-muted") : css("--color-brand"),
-        fillOpacity: 1,
-        dashArray: dim ? "3 3" : undefined,
-      }).addTo(layer)
   })
 
   if (failed) return <p className="mt-3 text-[13px] text-muted">{t("ride.mapFailed")}</p>
@@ -149,6 +260,25 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
         >
           {t(whole ? "ride.mapNear" : "ride.mapWhole")}
         </button>
+      </div>
+      {/* Moved into the map's own layers once it is made. */}
+      <div hidden>
+        <svg
+          ref={train}
+          width="1"
+          height="1"
+          aria-hidden="true"
+          className={cn("pointer-events-none absolute overflow-visible", dim ? "text-muted" : "text-brand-strong")}
+          fill="none"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <polyline stroke="#fff" strokeWidth="11" />
+          {Array.from({ length: CARS }, (_, i) => (
+            <polyline key={i} stroke="currentColor" strokeWidth="7" />
+          ))}
+          <circle r="7" fill="currentColor" stroke="#fff" strokeWidth="3" />
+        </svg>
       </div>
       <div
         ref={box}

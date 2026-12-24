@@ -58,6 +58,18 @@ export const sameTrip = (a: RouteItem, b: RouteItem) =>
  */
 export const stopKey = (s: Pick<RideStop, "stationId" | "arrival" | "departure">) => `${s.stationId}@${s.arrival ?? s.departure}`
 
+type Times = Pick<RideStop, "expectedArrival" | "expectedDeparture">
+/** When the train is expected in at a stop (where the trip starts: when it leaves). */
+export const reach = (s: Times) => (s.expectedArrival ?? s.expectedDeparture) as NaiveTime
+/** When it is expected out. Leaving never comes before arriving: a missed change keeps the rider at the station. */
+export const leave = (s: Times) => Math.max(s.expectedDeparture ?? 0, s.expectedArrival ?? 0) as NaiveTime
+
+/** The next time a stop is reached or left, when what the ride shows changes. */
+export function nextChange(ride: Ride, now: NaiveTime): NaiveTime | undefined {
+  const ahead = ride.stops.flatMap((s) => [reach(s), leave(s)]).filter((time) => time > now)
+  return ahead.length ? Math.min(...ahead) : undefined
+}
+
 /** Whole minutes left, rounded up: under a minute still reads "1", never "0". */
 const minutesBetween = (from: NaiveTime, to: NaiveTime) => Math.max(0, Math.ceil((to - from) / 60_000))
 
@@ -145,9 +157,6 @@ export function rideProgress(route: RouteItem, now: NaiveTime, leftKey: string |
     })
   })
 
-  const reach = (s: Draft) => (s.expectedArrival ?? s.expectedDeparture) as NaiveTime
-  // Leaving never comes before arriving: a missed change keeps the rider at the station.
-  const leave = (s: Draft) => Math.max(s.expectedDeparture ?? 0, s.expectedArrival ?? 0) as NaiveTime
   const start = leave(drafts[0])
   // Stops up to `left` are behind the train whatever the times now say.
   // ponytail: if the stop at `left` is cancelled later, its key is lost and the progress kept with it goes too.

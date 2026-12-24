@@ -46,6 +46,12 @@ export function naiveNow(now: Date = new Date(Date.now() + clockOffset)): NaiveT
   return Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"))
 }
 
+/** Add this to `Date.now()` for the naive time to the millisecond, for motion: `naiveNow` has whole seconds and is slow to format. */
+export function naiveSkew(): number {
+  const now = Date.now()
+  return naiveNow(new Date(now + clockOffset)) + new Date(now + clockOffset).getMilliseconds() - now
+}
+
 /** `HH:mm` */
 export function formatClock(naive: NaiveTime): string {
   return new Date(naive).toISOString().slice(11, 16)
