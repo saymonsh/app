@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun run build:images && bun run build:map && vite dev --port 3000",
+    "dev": "bun run build:images && bun run build:map --optional && vite dev --port 3000",
     "build": "bun run build:images && bun run build:map && vite build",
     "preview": "vite preview",
     "deploy": "bun run build && wrangler deploy",
