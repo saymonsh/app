@@ -61,10 +61,9 @@ export function legPath(a: string, b: string): LatLon[] | undefined {
     }
   }
   if (!via.has(b)) return [from, to]
-  // Each segment starts and ends near its stations (underground platforms sit up to ~120 m off the station point),
-  // so every station point on the way goes in before its segment: the line passes through each station.
+  // Each segment starts and ends at its stations' own points, so the line passes through every station on the way.
   const path: LatLon[] = [to]
-  for (let id = b; id !== a; id = via.get(id)!.at) path.unshift(stations[via.get(id)!.at]!, ...via.get(id)!.line)
+  for (let id = b; id !== a; id = via.get(id)!.at) path.unshift(...via.get(id)!.line.slice(0, -1))
   return path
 }
 

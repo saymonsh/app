@@ -4,6 +4,7 @@ import { naiveFromParts } from "@/lib/time"
 import { legPath, meters, pathPart, restOfRun, ridePath, standing, stationPoint, trainMeters, travelled } from "./rail-path"
 import { rideProgress } from "./ride"
 import tracks from "./rail-tracks.json"
+import { cleanTracks, turn, type Tracks } from "../../scripts/clean-rail-tracks"
 
 const length = (line: [number, number][]) => line.slice(1).reduce((m, p, i) => m + meters(line[i]!, p), 0)
 /** Where the train is, and how far along the whole path. */
@@ -19,6 +20,66 @@ describe("rail-path", () => {
   test("every station has a neighbour on the track", () => {
     const linked = new Set(tracks.segments.flatMap((s) => [s.a, s.b]))
     expect(Object.keys(tracks.stations).filter((id) => !linked.has(id))).toEqual([])
+  })
+  // A line that ran past a station and back drew a zigzag there, and one that turned back at a switch did in the open.
+  test("no track doubles back, at a station or between two", () => {
+    const { segments } = tracks as unknown as Tracks
+    const sharp = segments.flatMap(({ a, b, line }) =>
+      line.slice(2).map((p, i) => ({ a, b, turn: turn(line[i]!, line[i + 1]!, p) })),
+    )
+    expect(sharp.filter((s) => s.turn > 60)).toEqual([])
+    const out = (id: string) =>
+      segments.filter((s) => s.a === id || s.b === id).map((s) => (s.a === id ? s.line : [...s.line].reverse()))
+    const after = (line: [number, number][], m: number) => {
+      const path = { line, at: line.map((_, i) => length(line.slice(0, i + 1))), stops: [] }
+      return pathPart(path, m, m)[0]!
+    }
+    // Two lines that lie on each other as they leave a station also do further on: trains turn back there, or they part later.
+    for (const id of Object.keys(tracks.stations))
+      for (const one of out(id))
+        for (const other of out(id)) {
+          const away = (m: number) => turn(after(one, m), stationPoint(id)!, after(other, m))
+          if (away(1200) < 60) expect([id, away(60) < 90]).toEqual([id, true])
+        }
+    // The file has been through the cleaning: doing it again changes nothing.
+    expect(cleanTracks(tracks as unknown as Tracks)).toEqual(tracks as unknown as Tracks)
+  })
+  test("a line that starts beyond the station is cut to it, and one that turns back at a switch is left out", () => {
+    const cleaned = cleanTracks({
+      source: "",
+      stations: { a: [32, 34.99], s: [32.0001, 35], b: [32, 35.01], c: [32, 35.02] },
+      segments: [
+        {
+          a: "a",
+          b: "s",
+          line: [
+            [32, 34.99],
+            [32, 34.998],
+          ],
+        },
+        {
+          a: "s",
+          b: "b",
+          line: [
+            [32, 34.9985],
+            [32, 35.01],
+          ],
+        },
+        {
+          a: "a",
+          b: "c",
+          line: [
+            [32, 34.99],
+            [32, 35.02],
+            [32.0001, 35],
+          ],
+        },
+      ],
+    })
+    expect(cleaned.segments).toHaveLength(2)
+    expect(cleaned.stations.s).toEqual([32, 35])
+    expect(cleaned.segments[1]!.line[0]).toEqual([32, 35])
+    expect(cleaned.segments[1]!.line.every((p) => p[1] >= 35)).toBe(true)
   })
   test("Yitzhak Navon to the airport goes along the track, not straight", () => {
     const line = legPath("680", "8600")!

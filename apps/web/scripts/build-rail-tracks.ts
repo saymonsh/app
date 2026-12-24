@@ -10,6 +10,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { cleanTracks } from "./clean-rail-tracks"
 
 type LatLon = [number, number]
 interface Way { nodes: number[]; geometry: { lat: number; lon: number }[]; tags?: Record<string, string> }
@@ -160,13 +161,13 @@ function cross(a: LatLon, b: LatLon, p: LatLon): number {
 }
 const round = (p: LatLon): LatLon => [Math.round(p[0] * 1e5) / 1e5, Math.round(p[1] * 1e5) / 1e5]
 
-const out = {
+const out = cleanTracks({
   source: "© OpenStreetMap contributors, ODbL",
   stations: Object.fromEntries(stations.map((s) => [s.id, [s.lat, s.lon]])),
   segments: [...segments.values()]
     .sort((x, y) => (x.a + x.b).localeCompare(y.a + y.b))
     .map((s) => ({ a: s.a, b: s.b, line: simplify(s.line).map(round) })),
-}
+})
 writeFileSync(join(here, "../src/lib/rail-tracks.json"), JSON.stringify(out))
 const alone = stations.filter((s) => !out.segments.some((g) => g.a === s.id || g.b === s.id))
 console.log(`joined gaps ${joined}, segments ${out.segments.length}, points ${out.segments.reduce((n, s) => n + s.line.length, 0)}, stations with no neighbour: ${alone.map((s) => s.id).join(", ") || "none"}`)
