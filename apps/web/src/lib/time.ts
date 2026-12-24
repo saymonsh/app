@@ -17,9 +17,19 @@ export function naiveFromParts(date: string, time: string): NaiveTime {
 }
 
 let nowFormat: Intl.DateTimeFormat | undefined
+let clockOffset = 0
+
+/**
+ * Corrects "now" by how far this device's clock is from the server's, read from a response's `Date` header. Under half
+ * a minute is left alone: the header has whole seconds, and the trip is shown in minutes.
+ */
+export function setServerClock(dateHeader: string | null, local = Date.now()) {
+  const server = Date.parse(dateHeader ?? "")
+  clockOffset = Number.isNaN(server) || Math.abs(server - local) < 30_000 ? 0 : server - local
+}
 
 /** The current wall-clock time in Israel, as a naive time. */
-export function naiveNow(now: Date = new Date()): NaiveTime {
+export function naiveNow(now: Date = new Date(Date.now() + clockOffset)): NaiveTime {
   // Built once: a formatter is the expensive part, and this runs on every tick and render that asks for "now".
   nowFormat ??= new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Jerusalem",
@@ -34,6 +44,12 @@ export function naiveNow(now: Date = new Date()): NaiveTime {
   const parts = nowFormat.formatToParts(now)
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value)
   return Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"))
+}
+
+/** Add this to `Date.now()` for the naive time to the millisecond, for motion: `naiveNow` has whole seconds and is slow to format. */
+export function naiveSkew(): number {
+  const now = Date.now()
+  return naiveNow(new Date(now + clockOffset)) + new Date(now + clockOffset).getMilliseconds() - now
 }
 
 /** `HH:mm` */

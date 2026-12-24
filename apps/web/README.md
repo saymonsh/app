@@ -40,6 +40,12 @@ of the same branch when there is one (`src/lib/api/api-base.ts`). Override the b
 pointing at a staging server. Locally the Worker runs in workerd, which does not see the shell's
 environment: put the variable in `apps/web/.dev.vars` (gitignored), or run with `CLOUDFLARE_INCLUDE_PROCESS_ENV=true`.
 
+### Ride map background
+
+The live ride's background map (~93 MB) is kept out of the code branches. `dev` and `build` download it once from the `map-data` branch of
+`saymonsh/app` into `.map/`, check its sha256 and cut it into `public/map/`. `build` fails if it cannot get the right file;
+`dev` only warns. `scripts/build-map.ts` explains how to publish a newer map.
+
 ### Station data & photos
 
 Stations and their photos live in the shared `@better-rail/stations` workspace package. The web copies

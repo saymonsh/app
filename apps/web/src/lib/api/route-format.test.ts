@@ -9,6 +9,7 @@ import {
   isDifferentHour,
   exchangeWaitMinutes,
   isSlowTrain,
+  keepDelays,
 } from "./route-format"
 import { parseNaive } from "@/lib/time"
 import type { ApiTravel, Train } from "./types"
@@ -53,6 +54,13 @@ const travel = (trains: ApiTravel["trains"]): ApiTravel => ({
 })
 
 describe("formatTravels", () => {
+  test("a trip with a missing field or an empty time drops only itself", () => {
+    const good = travel([train(100, 3700, 680, "2026-09-05T08:24:00", "2026-09-05T09:00:00")])
+    const noStops = travel([train(101, 3700, 680, "2026-09-05T09:24:00", "2026-09-05T10:00:00", { stopStations: undefined })])
+    const noArrival = travel([train(102, 3700, 680, "2026-09-05T10:24:00", "", {})])
+    const routes = formatTravels([good, noStops, { ...noArrival, arrivalTime: "2026-09-05T11:00:00" }], "2026-09-05")
+    expect(routes.map((r) => r.id)).toEqual(["100"])
+  })
   test("normalises trains, flags exchanges and computes durations", () => {
     const routes = formatTravels(
       [
@@ -235,4 +243,25 @@ describe("helpers", () => {
     expect(wait(1, 3)).toBe(4)
     expect(wait(4, 0)).toBe(-2)
   })
+})
+
+test("a delay the feed stops giving is kept, and a new one or 'on time' replaces it", () => {
+  const day = (first: number | null, second: number | null) => {
+    const at = (delay: number | null) => ({ trainPosition: delay === null ? null : { calcDiffMinutes: delay } })
+    return formatTravels(
+      [
+        travel([
+          train(200, 3700, 4600, "2026-09-05T08:40:00", "2026-09-05T08:50:00", at(first)),
+          train(201, 4600, 680, "2026-09-05T08:58:00", "2026-09-05T09:50:00", at(second)),
+        ]),
+      ],
+      "2026-09-05",
+    )
+  }
+  const late = day(5, 3)
+  const kept = keepDelays(day(null, null), late)
+  expect([kept[0]!.delay, kept[0]!.arrivalDelay]).toEqual([5, 3])
+  expect(keepDelays(day(null, null), kept)[0]!.delay).toBe(5)
+  expect(keepDelays(day(0, null), late)[0]!.trains.map((t) => t.delay)).toEqual([0, 3])
+  expect(keepDelays(day(null, null), day(null, null))[0]!.delay).toBe(0)
 })
