@@ -1,4 +1,4 @@
-import type { RouteItem } from "@/lib/api/types"
+import type { RouteItem, Train } from "@/lib/api/types"
 import { addMinutes, isSameDay, type NaiveTime } from "@/lib/time"
 
 // Where a rider is on a trip, worked out from the timetable and the live delay (refreshed with the search results).
@@ -8,6 +8,8 @@ export type StopState = "passed" | "current" | "next" | "upcoming"
 
 export interface RideStop {
   stationId: string
+  /** The station's id in rail-tracks.json (see `trackPlace`). */
+  place: string
   trainNumber: number
   /** Scheduled times; null where the trip starts (no arrival) or ends (no departure). */
   arrival: NaiveTime | null
@@ -38,6 +40,11 @@ export interface Ride {
   /** Where the train is drawn: on the line from stops[stop] toward the next stop, 0 = at stops[stop]. By expected time. */
   train: { stop: number; fraction: number }
 }
+
+const VALLEY_LINE = ["1240", "1250", "1260", "1280"]
+/** Where a train calls on the map: the station, but HaMifratz Central has a place of its own for the Valley line's platforms. */
+export const trackPlace = (train: Pick<Train, "routeStations">, id: string) =>
+  id === "1220" && train.routeStations?.some((s) => VALLEY_LINE.includes(s.stationId)) ? "1220v" : id
 
 type Draft = Omit<RideStop, "state">
 
@@ -86,6 +93,7 @@ export function rideProgress(route: RouteItem, now: NaiveTime, leftKey: string |
   route.trains.forEach((train, index) => {
     const first: Draft = {
       stationId: train.originStationId,
+      place: trackPlace(train, train.originStationId),
       trainNumber: train.trainNumber,
       arrival: null,
       departure: train.departureTime,
@@ -128,6 +136,7 @@ export function rideProgress(route: RouteItem, now: NaiveTime, leftKey: string |
       if (stop.cancelled) continue
       drafts.push({
         stationId: stop.stationId,
+        place: trackPlace(train, stop.stationId),
         trainNumber: train.trainNumber,
         arrival: stop.arrivalTime,
         departure: stop.departureTime,
@@ -144,6 +153,7 @@ export function rideProgress(route: RouteItem, now: NaiveTime, leftKey: string |
     const last = end === -1 ? null : train.stopStations[end]!
     drafts.push({
       stationId: last ? last.stationId : train.destinationStationId,
+      place: trackPlace(train, last ? last.stationId : train.destinationStationId),
       trainNumber: train.trainNumber,
       arrival: last ? last.arrivalTime : train.arrivalTime,
       departure: null,

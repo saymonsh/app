@@ -69,7 +69,7 @@ export default function RideMap({
   const [failed, setFailed] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<{ m: LeafletMap; layer: LayerGroup; L: typeof import("leaflet") } | null>(null)
-  const trip = ride.stops.map((s) => s.stationId).join(",")
+  const trip = ride.stops.map((s) => s.place).join(",")
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the path depends on the stations only
   const path = useMemo(() => ridePath(ride), [trip])
   // The rest of that train's run, before and after the rider's part of it.
@@ -210,7 +210,7 @@ export default function RideMap({
         split = []
         all("rest").forEach((line, i) => line.setAttribute("points", list(laidRest?.[i] ?? [])))
         all<SVGElement>("station").forEach((dot, i) => {
-          const p = stationPoint(latest.current.stops[i]!.stationId)
+          const p = stationPoint(latest.current.stops[i]!.place)
           dot.style.display = p ? "" : "none"
           if (!p) return
           dot.setAttribute("cx", String(pixels(p).x))
@@ -402,7 +402,7 @@ export default function RideMap({
     // ponytail: a name that would sit on one already drawn is left out (pixel check at this zoom; redrawn on zoom).
     const named: { x: number; y: number }[] = []
     ride.stops.forEach((s, i) => {
-      const p = stationPoint(s.stationId)
+      const p = stationPoint(s.place)
       if (!p) return
       const big = i === 0 || i === ride.stops.length - 1 || s.isChange
       if (far && !big && i !== here + 1) return

@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import known from "./station-tracks.json"
 
 type LatLon = [number, number]
 export interface Tracks {
@@ -78,18 +79,40 @@ function straightest(place: LatLon, lines: LatLon[][], i: number): number {
 }
 const round = (p: LatLon): LatLon => [Math.round(p[0] * 1e5) / 1e5, Math.round(p[1] * 1e5) / 1e5]
 
+type Segments = Tracks["segments"]
+const knownTracks = known.stations as unknown as Record<string, { to: string; line: LatLon[] }[]>
+const SPLIT = "1220"
+const VALLEY = "1220v"
+
+/** HaMifratz Central as two places, one on each line, since no point is on the tracks of both. */
+function splitStation(segments: Segments): Segments {
+  const name = (id: string, other: string) =>
+    id === SPLIT && other !== VALLEY && other !== "2100" && knownTracks[VALLEY]!.some((x) => x.to === other) ? VALLEY : id
+  const split = segments
+    .filter((s) => ![s.a, s.b].includes(SPLIT) || ![s.a, s.b].includes(VALLEY))
+    .map((s) => ({ ...s, a: name(s.a, s.b), b: name(s.b, s.a) }))
+  // Both lines share the track to Haifa Center, up to the fork before the station.
+  const shared = split.find((s) => [s.a, s.b].includes(SPLIT) && [s.a, s.b].includes("2100"))
+  const done = split.some((s) => [s.a, s.b].includes(VALLEY) && [s.a, s.b].includes("2100"))
+  if (shared && !done)
+    split.push({ ...shared, a: shared.a === SPLIT ? VALLEY : shared.a, b: shared.b === SPLIT ? VALLEY : shared.b })
+  return split
+}
+
 export function cleanTracks(tracks: Tracks): Tracks {
   // The shortest way over the tracks may turn back at a switch, which only a shunting train does: not a way between stations.
   let segments = tracks.segments.filter(({ line }) =>
     line.every((p, i) => !line[i - 1] || !line[i + 1] || turn(line[i - 1]!, p, line[i + 1]!) < 120),
   )
   const stations = { ...tracks.stations }
+  const at = (id: string) => segments.filter((s) => s.a === id || s.b === id)
+  const joins = (x: string, y: string) => (s: { a: string; b: string }) => (s.a === x && s.b === y) || (s.a === y && s.b === x)
+  if (stations[SPLIT]) segments = splitStation(segments)
   for (const id of Object.keys(stations)) {
+    if (id in knownTracks) continue
     // Every line away from the station. Each starts at some track node up to ~250 m from it, on either side: one that
     // starts on the far side runs back past the station, and joined to the line that came in it drew a zigzag.
-    const lines = segments
-      .filter((s) => s.a === id || s.b === id)
-      .map((s) => ({ s, line: s.a === id ? s.line : [...s.line].reverse() }))
+    const lines = at(id).map((s) => ({ s, line: s.a === id ? s.line : [...s.line].reverse() }))
     if (!lines.length) continue
     // Where the station is on the track: the nearest point to it on one of its lines, or on the gap between two that meet.
     const tracksHere: { track: LatLon[]; ends: number[] }[] = lines.map(({ line }) => ({ track: line, ends: [] }))
@@ -141,6 +164,22 @@ export function cleanTracks(tracks: Tracks): Tracks {
     }
     stations[id] = round(place)
   }
+  for (const [id, lines] of Object.entries(knownTracks))
+    for (const { to, line } of lines) {
+      if (!segments.some(joins(id, to))) continue
+      stations[id] = line[0]!
+      segments = segments.map((s) => {
+        if (!joins(id, to)(s)) return s
+        const old = s.a === id ? s.line : [...s.line].reverse()
+        const { along, off } = nearest(line.at(-1)!, old, 2000)
+        const joined = [...line, ...without(old, along + off * 8)]
+          .map(round)
+          .filter((p, n, all) => !n || meters(all[n - 1]!, p) > 1.5)
+        return { ...s, line: s.a === id ? joined : joined.reverse() }
+      })
+    }
+  // A way over from one line's platforms to the other's, for a change there.
+  if (stations[SPLIT] && stations[VALLEY]) segments.push({ a: SPLIT, b: VALLEY, line: [stations[SPLIT], stations[VALLEY]] })
   return { ...tracks, stations, segments }
 }
 
@@ -149,8 +188,8 @@ if (import.meta.main) {
   const before: Tracks = JSON.parse(readFileSync(file, "utf8"))
   const after = cleanTracks(before)
   writeFileSync(process.argv[2] ?? file, JSON.stringify(after))
-  const moved = Object.entries(after.stations).map(([id, p]) => [id, Math.round(meters(p, before.stations[id]!))] as const)
+  const moved = Object.entries(before.stations).map(([id, p]) => Math.round(meters(p, after.stations[id]!)))
   console.log(
-    `segments ${before.segments.length} -> ${after.segments.length}, stations moved onto the track by up to ${Math.max(...moved.map(([, m]) => m))} m`,
+    `segments ${before.segments.length} -> ${after.segments.length}, stations moved onto the track by up to ${Math.max(...moved)} m`,
   )
 }

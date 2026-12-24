@@ -23,7 +23,8 @@ describe("rail-path", () => {
   })
   // A line that ran past a station and back drew a zigzag there, and one that turned back at a switch did in the open.
   test("no track doubles back, at a station or between two", () => {
-    const { segments } = tracks as unknown as Tracks
+    // Not the way over between the two places of HaMifratz Central.
+    const segments = (tracks as unknown as Tracks).segments.filter((s) => s.a !== "1220" || s.b !== "1220v")
     const sharp = segments.flatMap(({ a, b, line }) =>
       line.slice(2).map((p, i) => ({ a, b, turn: turn(line[i]!, line[i + 1]!, p) })),
     )
@@ -80,6 +81,29 @@ describe("rail-path", () => {
     expect(cleaned.stations.s).toEqual([32, 35])
     expect(cleaned.segments[1]!.line[0]).toEqual([32, 35])
     expect(cleaned.segments[1]!.line.every((p) => p[1] >= 35)).toBe(true)
+  })
+  test("a Valley line train calls at its own platforms at HaMifratz Central, and a coast train at the others", () => {
+    const run = (ids: string[]) =>
+      ({
+        trains: [
+          {
+            trainNumber: 1,
+            originStationId: "2100",
+            destinationStationId: ids.at(-1),
+            departureTime: at("10:00"),
+            arrivalTime: at("10:20"),
+            delay: 0,
+            stopStations: [{ stationId: "1220", arrivalTime: at("10:08"), departureTime: at("10:08") }],
+            routeStations: ids.map((stationId) => ({ stationId })),
+          },
+        ],
+      }) as unknown as RouteItem
+    const valley = rideProgress(run(["2100", "1220", "1240"]), at("10:08"))
+    expect(valley.stops.map((s) => s.place)).toEqual(["2100", "1220v", "1240"])
+    expect(ridePath(valley).line).not.toContainEqual(stationPoint("1220")!)
+    const coast = rideProgress(run(["2100", "1220", "1300"]), at("10:08"))
+    expect(coast.stops.map((s) => s.place)).toEqual(["2100", "1220", "1300"])
+    expect(ridePath(coast).line).not.toContainEqual(stationPoint("1220v")!)
   })
   test("Yitzhak Navon to the airport goes along the track, not straight", () => {
     const line = legPath("680", "8600")!

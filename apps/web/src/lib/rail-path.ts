@@ -1,6 +1,6 @@
 import tracks from "@/lib/rail-tracks.json"
 import type { Train } from "@/lib/api/types"
-import { leave, reach, type Ride } from "@/lib/ride"
+import { leave, reach, trackPlace, type Ride } from "@/lib/ride"
 import type { NaiveTime } from "@/lib/time"
 
 // Where to draw the train on the map: on the track between its last stop and the next one, by the expected times from ride.ts.
@@ -68,10 +68,10 @@ export function legPath(a: string, b: string): LatLon[] | undefined {
 }
 
 /** The line between two stops of a ride: along the track, or straight across a walk between two stations. */
-export function rideLeg(here: { stationId: string }, ahead: { stationId: string; walk: boolean }) {
-  if (!ahead.walk) return legPath(here.stationId, ahead.stationId)
-  const a = stationPoint(here.stationId),
-    b = stationPoint(ahead.stationId)
+export function rideLeg(here: { place: string }, ahead: { place: string; walk: boolean }) {
+  if (!ahead.walk) return legPath(here.place, ahead.place)
+  const a = stationPoint(here.place),
+    b = stationPoint(ahead.place)
   return a && b ? [a, b] : undefined
 }
 
@@ -83,7 +83,7 @@ export interface RidePath {
 }
 
 export function ridePath(ride: Ride): RidePath {
-  const first = ride.stops[0] && stationPoint(ride.stops[0].stationId)
+  const first = ride.stops[0] && stationPoint(ride.stops[0].place)
   const path: RidePath = { line: first ? [first] : [], at: first ? [0] : [], stops: [0] }
   ride.stops.slice(1).forEach((ahead, i) => {
     for (const p of rideLeg(ride.stops[i]!, ahead) ?? []) {
@@ -131,10 +131,10 @@ export function trainMeters(ride: Ride, path: RidePath, now: NaiveTime): number 
   const { stop } = ride.train
   const here = ride.stops[stop],
     ahead = ride.stops[stop + 1]
-  if (!here || !stationPoint(here.stationId)) return undefined
+  if (!here || !stationPoint(here.place)) return undefined
   const from = path.stops[stop]!
   if (ride.status.kind !== "moving" || !ahead) return from
-  if (!stationPoint(ahead.stationId)) return undefined
+  if (!stationPoint(ahead.place)) return undefined
   const start = leave(here),
     total = reach(ahead) - start,
     way = path.stops[stop + 1]! - from
@@ -164,7 +164,7 @@ export function restOfRun(train: Train): LatLon[][] {
   const off = run.indexOf(train.destinationStationId)
   if (on === -1 || off === -1) return []
   const track = (ids: string[]) => {
-    const known = ids.filter(stationPoint)
+    const known = ids.map((id) => trackPlace(train, id)).filter(stationPoint)
     return known.slice(1).flatMap((id, i) => legPath(known[i]!, id)!)
   }
   // A train that now ends early goes no further than that.
