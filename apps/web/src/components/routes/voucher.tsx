@@ -280,7 +280,8 @@ function CodeStep({ phone, onVerified, onChangeNumber }: { phone: string; onVeri
     >
       <label className="flex flex-col gap-1">
         <span className="text-[17px] font-bold">{t("voucher.codeTitle")}</span>
-        <span className="text-[14px] text-muted">
+        {/* ph-no-capture: PostHog records the text of what is clicked, and this has the phone number in it */}
+        <span className="ph-no-capture text-[14px] text-muted">
           {/* Isolated left to right, so the dashes don't reorder the groups inside Hebrew */}
           {t("voucher.codeSentTo", { phone: `⁦${phone.slice(0, 3)}-${phone.slice(3, 6)}-${phone.slice(6)}⁩` })}
         </span>
