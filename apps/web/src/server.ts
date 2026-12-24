@@ -37,6 +37,8 @@ export default Sentry.withSentry(
   () => ({
     dsn: SENTRY_DSN,
     enabled: !import.meta.env.DEV,
+    // By default an error report carries the request's body, which for a voucher is the rider's phone number and SMS code.
+    dataCollection: { httpBodies: [] },
     beforeSend: (event) => {
       event.environment = sentryEnvironment(event.request?.url ? new URL(event.request.url).hostname : undefined)
       return event
