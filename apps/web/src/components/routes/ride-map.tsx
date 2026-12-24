@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import type { Map as LeafletMap, LayerGroup, Point, ZoomAnimEvent } from "leaflet"
+import type { Map as LeafletMap, LatLng, LayerGroup, Point, ZoomAnimEvent } from "leaflet"
+import { Route, TrainFront } from "lucide-react"
 import "leaflet/dist/leaflet.css"
 import type { Ride } from "@/lib/ride"
 import { mapFile } from "@/lib/map-file"
@@ -8,22 +9,31 @@ import { naiveSkew } from "@/lib/time"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
 import { cn } from "@/lib/cn"
+import { Tooltip } from "../tooltip"
 
-/** Close enough to see the train move: about 2 m a pixel. */
-const FOLLOW_ZOOM = 16
-/**
- * The train is drawn to the map's scale: a six-car Siemens Desiro HC of Israel Railways, 157 m long and 2.82 m wide.
- * ponytail: every train is drawn as this one; the results do not say which train runs.
- */
-const TRAIN_M = 157
+/** Close enough to see the train move: about 1 m a pixel. */
+const FOLLOW_ZOOM = 17
+/** The train is drawn to the map's scale: three cars, each as long and as wide as a car of Israel Railways' Siemens Desiro HC. */
+const CARS = 3
+const TRAIN_M = CARS * 26.2
 const TRAIN_WIDTH_M = 2.82
-const CARS = 6
-/** To scale the width would be under a pixel or two until zoomed all the way in: never thinner than this. */
+/** Further out the width would be a pixel or two to scale: never thinner than this. */
 const TRAIN_MIN_PX = 4
 /** Further out than this the train is too short to make out: a dot, and only the main stations have their names. */
-const TRAIN_MIN_ZOOM = 14.5
+const TRAIN_MIN_ZOOM = 15.5
+/** How much turning is one zoom level: one notch of a mouse wheel. */
+const WHEEL_PX = 120
+/** How fast the map closes in on the zoom the wheel asked for. */
+const WHEEL_MS = 80
 /** How fast the train on screen closes in on a position that jumped (a new delay). */
 const GLIDE_MS = 500
+
+/** What Leaflet's own pinch zoom moves the map with: any zoom, drawn at once, keeping the tiles. */
+type ZoomableMap = LeafletMap & {
+  _moveStart(zoomChanged: boolean, noMoveStart: boolean): void
+  _move(center: LatLng, zoom: number, data: { pinch: true; round: false }): void
+  _moveEnd(zoomChanged: boolean): void
+}
 
 // A street map under the ride, in greys so the ride's line stands out. The map is our own file (lib/map-file.ts).
 // Leaflet touches window on import, so it loads in the browser only (the page is rendered on the server first).
@@ -34,6 +44,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
   // Near: the map runs along with the train. Whole: the full trip.
   const [whole, setWhole] = useState(false)
   const [zoom, setZoom] = useState(0)
+  const [, setFar] = useState(false)
   const [, setSize] = useState<Point>()
   const [failed, setFailed] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -57,7 +68,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       .then(
         ({ L, PMTiles, leafletLayer }) => {
           if (gone || !box.current) return
-          made = L.map(box.current, { zoomControl: false, zoomSnap: 0.25, minZoom: 7, maxZoom: 18 })
+          made = L.map(box.current, { zoomControl: false, scrollWheelZoom: false, zoomSnap: 0.25, minZoom: 6, maxZoom: 19 })
           leafletLayer({
             url: new PMTiles(mapFile),
             maxDataZoom: 14,
@@ -68,6 +79,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
           }).addTo(made)
           const names = { zoomInTitle: t("ride.zoomIn"), zoomOutTitle: t("ride.zoomOut") }
           L.control.zoom({ position: "topleft", ...names }).addTo(made)
+          made.on("zoom", () => setFar(made!.getZoom() < TRAIN_MIN_ZOOM))
           made.on("zoomend", () => setZoom(made!.getZoom()))
           setMap({ m: made, layer: L.layerGroup().addTo(made), L })
         },
@@ -81,26 +93,12 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the map is made once per trip; the drawing below follows the ride
   }, [trip, locale])
 
-  // The wheel zooms the map, except when it is already scrolling the page and the map comes under it.
-  useEffect(() => {
-    let last = -Infinity
-    let onMap = false
-    const onWheel = (event: WheelEvent) => {
-      const over = !!box.current?.contains(event.target as Node)
-      if (event.timeStamp - last > 250) onMap = over
-      last = event.timeStamp
-      if (over && !onMap) event.stopPropagation() // before the map sees it, so the page goes on scrolling
-    }
-    window.addEventListener("wheel", onWheel, { capture: true, passive: true })
-    return () => window.removeEventListener("wheel", onWheel, { capture: true })
-  }, [])
-
   const here = ride.train.stop
   useEffect(() => {
     if (!map) return
     const { L, m } = map
     // Near, zooming keeps the train in the middle; in the whole trip it goes to where the pointer is.
-    m.options.scrollWheelZoom = m.options.touchZoom = m.options.doubleClickZoom = whole ? true : "center"
+    m.options.touchZoom = m.options.doubleClickZoom = whole ? true : "center"
     if (!whole) {
       // Held on the train by the effect below, so a finger on the map scrolls the page.
       m.dragging.disable()
@@ -128,7 +126,9 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
   const train = useRef<SVGSVGElement>(null)
   useEffect(() => {
     if (!map || !train.current) return
-    const { m } = map
+    const m = map.m as ZoomableMap
+    const container = m.getContainer()
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches
     const svg = train.current
     const pane = m.getPane("train") ?? m.createPane("train")
     pane.style.zIndex = "620" // over the stations, under their names
@@ -198,26 +198,86 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
       const { stops, train: position, status } = latest.current
       // A dot in the whole trip and zoomed far out, where the train is too small to see; also on foot between stations.
       const asDot = whole || m.getZoom() < TRAIN_MIN_ZOOM || (status.kind === "moving" && !!stops[position.stop + 1]?.walk)
-      dot!.style.display = asDot ? "" : "none"
+      dot!.style.opacity = asDot ? "1" : "0"
       dot!.setAttribute("cx", String(middle.x))
       dot!.setAttribute("cy", String(middle.y))
-      casing!.style.display = asDot ? "none" : ""
+      casing!.style.opacity = asDot ? "0" : "1"
       const width = Math.max(TRAIN_WIDTH_M / perPixel, TRAIN_MIN_PX)
-      casing!.setAttribute("stroke-width", String(width + 3))
-      casing!.setAttribute("points", points(back - 1.5 * perPixel, back + size + 1.5 * perPixel))
+      // The round ends of a stroke reach half its width past the line: a pixel and a half stays between cars.
+      const inset = (width / 2) * perPixel
+      casing!.setAttribute("stroke-width", String(width + 4))
+      casing!.setAttribute("points", points(back + inset, back + size - inset))
       cars.forEach((car, i) => {
-        car.style.display = asDot ? "none" : ""
+        car.style.opacity = asDot ? "0" : "1"
         car.setAttribute("stroke-width", String(width))
-        // A pixel between the cars.
-        car.setAttribute("points", points(back + (size * i) / CARS + perPixel / 2, back + (size * (i + 1)) / CARS - perPixel / 2))
+        const gap = inset + 0.75 * perPixel
+        car.setAttribute("points", points(back + (size * i) / CARS + gap, back + (size * (i + 1)) / CARS - gap))
       })
     }
 
+    // The wheel: Leaflet's own handler zooms in steps and drops what is turned during a step. Here every turn adds to
+    // the goal, and the map closes in on it frame by frame.
+    let goal: number | undefined
+    let wheeling = false
+    let anchor: { at: LatLng; x: number; y: number }
+    let last: WheelEvent | undefined
+    let onMap = false
+    // A wheel that is already scrolling the page goes on scrolling it when the map comes under it.
+    const onAnyWheel = (event: WheelEvent) => {
+      const { timeStamp, clientX, clientY } = event
+      if (!last || timeStamp - last.timeStamp > 250 || clientX !== last.clientX || clientY !== last.clientY)
+        onMap = container.contains(event.target as Node)
+      last = event
+    }
+    const onWheel = (event: WheelEvent) => {
+      if (!onMap) return
+      event.preventDefault()
+      // A notch of a mouse wheel is 120 in the old wheelDelta whatever the screen's scaling, which shrinks deltaY.
+      // Else pixels, or lines; and a trackpad pinch, which comes as a small turn with Ctrl.
+      const { wheelDeltaY = 0 } = event as WheelEvent & { wheelDeltaY?: number }
+      const notches = wheelDeltaY % 120 === 0 ? Math.abs(wheelDeltaY) : 0
+      const pixels = Math.abs(event.deltaY) * (event.deltaMode === 1 ? 33 : 1)
+      const turned = Math.sign(event.deltaY) * Math.max(notches, pixels)
+      const step = event.ctrlKey && Math.abs(turned) < 50 ? turned * 3 : turned
+      goal = Math.min(m.getMaxZoom(), Math.max(m.getMinZoom(), (goal ?? m.getZoom()) - step / WHEEL_PX))
+      const { x, y } = m.mouseEventToContainerPoint(event)
+      anchor = { at: m.containerPointToLatLng([x, y]), x, y }
+      if (still) zoomOn(Infinity)
+    }
+    const zoomOn = (elapsed: number) => {
+      if (goal === undefined || zooming) return
+      if (!wheeling) {
+        wheeling = true
+        m._moveStart(true, false)
+      }
+      const left = (goal - m.getZoom()) * Math.exp(-elapsed / WHEEL_MS)
+      const done = Math.abs(left) < 0.005
+      const next = done ? goal : goal - left
+      // Near, around the train; in the whole trip, around the pointer.
+      const half = m.getSize().divideBy(2)
+      const at = whole || shown === undefined ? anchor.at : pathPart(path, shown, shown)[0]!
+      const off = whole || shown === undefined ? half.subtract([anchor.x, anchor.y]) : half.multiplyBy(0)
+      m._move(m.unproject(m.project(at, next).add(off), next), next, { pinch: true, round: false })
+      if (done) stopWheel()
+    }
+    const stopWheel = () => {
+      goal = undefined
+      if (!wheeling) return
+      m._moveEnd(true)
+      wheeling = false
+    }
+    window.addEventListener("wheel", onAnyWheel, { capture: true, passive: true })
+    container.addEventListener("wheel", onWheel, { passive: false })
+
     // While Leaflet runs its zoom animation the drawing is stretched along with the map, then drawn again at the new zoom.
     const onZoomStart = () => {
-      zooming = true
+      if (!wheeling) zooming = true
     }
     const onZoomAnim = (event: ZoomAnimEvent) => {
+      // A button pressed while the wheel's zoom is still running takes over.
+      goal = undefined
+      wheeling = false
+      zooming = true
       const corner = m.layerPointToLatLng([0, 0])
       const origin = m
         .project(event.center, event.zoom)
@@ -228,6 +288,7 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
     }
     // Also at every step of a pinch, which has no animation.
     const onZoom = () => {
+      if (wheeling && !still) return
       svg.style.transform = ""
       draw(performance.now(), false)
     }
@@ -244,10 +305,10 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
 
     let frame = 0
     let timer: ReturnType<typeof setInterval> | undefined
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches)
-      timer = setInterval(() => !zooming && draw(performance.now()), 15_000)
+    if (still) timer = setInterval(() => !zooming && draw(performance.now()), 15_000)
     else {
       const run = (time: number) => {
+        zoomOn(time - before)
         if (!zooming) draw(time)
         frame = requestAnimationFrame(run)
       }
@@ -256,6 +317,9 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
     return () => {
       cancelAnimationFrame(frame)
       clearInterval(timer)
+      window.removeEventListener("wheel", onAnyWheel, { capture: true })
+      container.removeEventListener("wheel", onWheel)
+      stopWheel()
       m.off("zoomstart", onZoomStart)
       m.off("zoomanim", onZoomAnim)
       m.off("zoom", onZoom)
@@ -304,15 +368,25 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
   if (failed) return <p className="mt-3 text-[13px] text-muted">{t("ride.mapFailed")}</p>
   return (
     <div className="mt-3">
-      {/* The switch sits above the map, not on it, so it never covers a station name. */}
-      <div className="mb-1.5 flex justify-end">
-        <button
-          type="button"
-          onClick={() => setWhole((w) => !w)}
-          className="rounded-full px-2 py-0.5 text-[13px] font-semibold text-brand-text hover:bg-brand/10"
-        >
-          {t(whole ? "ride.mapNear" : "ride.mapWhole")}
-        </button>
+      {/* The two views sit above the map, not on it, so they never cover a station name. */}
+      <div className="mb-1.5 flex justify-end gap-1">
+        {([false, true] as const).map((view) => {
+          const name = t(view ? "ride.mapWhole" : "ride.mapNear")
+          const Icon = view ? Route : TrainFront
+          return (
+            <Tooltip key={name} label={name}>
+              <button
+                type="button"
+                onClick={() => setWhole(view)}
+                aria-pressed={whole === view}
+                aria-label={name}
+                className={cn("icon-btn", whole === view && "bg-brand-soft text-brand-text")}
+              >
+                <Icon className="size-5" />
+              </button>
+            </Tooltip>
+          )
+        })}
       </div>
       {/* Moved into the map's own layers once it is made. */}
       <div hidden>
@@ -349,18 +423,18 @@ export default function RideMap({ ride, dim, cancelled }: { ride: Ride; dim: boo
               strokeWidth="2"
             />
           ))}
-          <polyline data-part="casing" stroke="#fff" strokeLinecap="butt" />
+          <polyline data-part="casing" className="transition-opacity" stroke="#fff" />
           {Array.from({ length: CARS }, (_, i) => (
-            <polyline key={i} data-part="car" stroke="currentColor" strokeLinecap="butt" />
+            <polyline key={i} data-part="car" className="transition-opacity" stroke="currentColor" />
           ))}
-          <circle data-part="dot" r="7" fill="currentColor" stroke="#fff" strokeWidth="3" />
+          <circle data-part="dot" className="transition-opacity" r="7" fill="currentColor" stroke="#fff" strokeWidth="3" />
         </svg>
       </div>
       <div
         ref={box}
         dir="ltr"
         data-zoom={zoom}
-        className="h-44 w-full overflow-hidden rounded-xl border border-line lg:h-56 [&_.leaflet-control-zoom]:pointer-coarse:hidden [&_.leaflet-tile-pane]:opacity-70 [&_.leaflet-tile-pane]:grayscale [&_.ride-map-name]:rounded-md [&_.ride-map-name]:border-0 [&_.ride-map-name]:px-1.5 [&_.ride-map-name]:py-0.5 [&_.ride-map-name]:text-[12px] [&_.ride-map-name]:font-semibold [&_.ride-map-name]:shadow-sm [&_.ride-map-name]:before:hidden"
+        className="isolate h-44 w-full overflow-hidden rounded-xl border border-line lg:h-56 [&_.leaflet-control-zoom]:pointer-coarse:hidden [&_.leaflet-tile-pane]:opacity-70 [&_.leaflet-tile-pane]:grayscale [&_.ride-map-name]:rounded-md [&_.ride-map-name]:border-0 [&_.ride-map-name]:px-1.5 [&_.ride-map-name]:py-0.5 [&_.ride-map-name]:text-[12px] [&_.ride-map-name]:font-semibold [&_.ride-map-name]:shadow-sm [&_.ride-map-name]:before:hidden"
       />
     </div>
   )
