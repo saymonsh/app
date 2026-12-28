@@ -233,3 +233,10 @@ describe("sameTrip", () => {
     expect(sameTrip(trip(101), { ...trip(101), departureTime: naiveFromParts("2026-12-21", "10:01") })).toBe(true)
   })
 })
+
+test("a GPS lateness moves the times, but does not say that a change is missed", () => {
+  const late = { ...route, trains: [{ ...route.trains[0]!, drift: 5 * 60_000 }, route.trains[1]!] } as RouteItem
+  const { stops } = rideProgress(late, at("10:10"))
+  expect(stops[1]!.expectedArrival).toBe(rideProgress(route, at("10:10")).stops[1]!.expectedArrival! + 5 * 60_000)
+  expect(stops[2]!.missed).toBe(false)
+})

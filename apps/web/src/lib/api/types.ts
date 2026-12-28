@@ -100,6 +100,8 @@ export interface Train {
   delay: number
   /** The feed gave no delay for it: `delay` is the last one it gave, or 0 */
   delayUnknown?: boolean
+  /** During a ride: how much later than `delay` says the train runs by its GPS, in milliseconds (see lib/train-fix.ts) */
+  drift?: number
   isCancelled: boolean
   originCancelled: boolean
   destinationCancelled: boolean

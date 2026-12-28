@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query"
 import { findRoutes, apiHourFor } from "./find-routes"
+import { findTrainFixes } from "./find-train-fixes"
 import { dateKey, naiveNow } from "@/lib/time"
 import { keepDelays } from "./route-format"
 import type { RoutesResult, RoutesSearch } from "./types"
@@ -43,3 +44,18 @@ export function routesQueryOptions(search: RoutesSearch) {
     retry: import.meta.env.SSR ? 0 : 1,
   })
 }
+
+/** A new place comes every minute; asked twice as often, it is on screen sooner. */
+const FIXES_INTERVAL_MS = 30_000
+
+/** Where these trains are by their GPS, for a ride. Also in the background, like the ride's timetable. */
+export const trainFixesQueryOptions = (trains: number[]) =>
+  queryOptions({
+    queryKey: ["train-fixes", ...trains],
+    queryFn: () => findTrainFixes({ data: trains }),
+    refetchInterval: FIXES_INTERVAL_MS,
+    refetchIntervalInBackground: true,
+    staleTime: 0,
+    // The next go is half a minute away, and the timetable carries the ride until then.
+    retry: false,
+  })

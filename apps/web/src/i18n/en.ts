@@ -142,6 +142,7 @@ export const en: Record<TranslationKey, string> = {
   "ride.stop": "Stop tracking",
   "ride.title": "Live ride",
   "ride.estimate": "Estimated from the timetable and the delay",
+  "ride.gps": "GPS position, {minutes} min ago",
   "ride.waiting": "Leaves {station} in {minutes} min",
   "ride.moving": "On the way to {station}, {minutes} min",
   "ride.atStation": "At {station}, leaves in {minutes} min",

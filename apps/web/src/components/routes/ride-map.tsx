@@ -59,6 +59,7 @@ export default function RideMap({
   train: running,
   dim,
   cancelled,
+  placed,
 }: {
   ride: Ride
   /** While the rider waits: the run of the train they wait for, up to them (see `awaitedRide`) */
@@ -67,6 +68,8 @@ export default function RideMap({
   train: Train | undefined
   dim: boolean
   cancelled: boolean
+  /** Whether the train's own place has been looked for: once it has, the train is put there at once */
+  placed: boolean
 }) {
   const t = useT()
   const locale = useLocale()
@@ -102,6 +105,8 @@ export default function RideMap({
   latest.current = ride
   const latestAwaited = useRef<{ ride: Ride; path: RidePath }>(undefined)
   latestAwaited.current = awaited && awaitedPath && { ride: awaited, path: awaitedPath }
+  const latestPlaced = useRef(placed)
+  latestPlaced.current = placed
   const latestRest = useRef(rest)
   latestRest.current = rest
 
@@ -204,7 +209,9 @@ export default function RideMap({
   // The train itself: moved every frame along the track, with the map under it in the near view.
   const train = useRef<SVGSVGElement>(null)
   const drawnFor = useRef<unknown[]>([])
-  const lastDrawn = useRef<{ shown?: number; on?: RidePath; target?: number; time: number; call?: Call }>({ time: 0 })
+  const lastDrawn = useRef<{ shown?: number; on?: RidePath; target?: number; time: number; call?: Call; placed?: boolean }>({
+    time: 0,
+  })
   useEffect(() => {
     if (!map || !train.current) return
     const m = map.m as ZoomableMap
@@ -226,7 +233,7 @@ export default function RideMap({
     const skew = naiveSkew()
     const me = all<SVGElement>("me")
     // Kept from the view before: another view shows the same train in the same place.
-    let { shown, on: shownOn, target: aimed, time: before, call } = lastDrawn.current
+    let { shown, on: shownOn, target: aimed, time: before, call, placed: wasPlaced } = lastDrawn.current
     let drawn = ""
     let laid = ""
     let laidRest: LatLon[][] | undefined
@@ -243,7 +250,8 @@ export default function RideMap({
       // The train drawn: the one the rider is on, or, while they wait, the one on its way to them.
       const wait = latestAwaited.current
       const track = wait?.path ?? path
-      if (track !== shownOn) shown = call = undefined
+      if (track !== shownOn || latestPlaced.current !== wasPlaced) shown = call = undefined
+      wasPlaced = latestPlaced.current
       shownOn = track
       const target = trainMeters(wait?.ride ?? latest.current, track, now)
       svg.style.display = target === undefined ? "none" : ""
@@ -265,7 +273,7 @@ export default function RideMap({
       }
       aimed = target
       before = time
-      lastDrawn.current = { shown, on: track, target, time, call }
+      lastDrawn.current = { shown, on: track, target, time, call, placed: wasPlaced }
       if (follow && drawn === "") m.setView(pathPart(track, shown, shown)[0]!, FOLLOW_ZOOM, { animate: false })
 
       const list = (points: LatLon[]) =>
