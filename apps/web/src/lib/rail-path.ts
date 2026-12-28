@@ -100,10 +100,6 @@ export function ridePath(ride: Ride): RidePath {
 
 /** A passenger train's usual speeding up and braking, in m/s². */
 const ACCEL = 0.5
-/** What a train does between two stations close together, in m/s (60 km/h). */
-const TOWN_SPEED = 60 / 3.6
-const MIN_STOP_MS = 40_000
-const MAX_STOP_MS = 120_000
 
 /** The share of the way covered after `t` of a leg of `way` metres that takes `total`: from standing, up to speed, and back to standing. */
 export function travelled(t: number, total: number, way: number): number {
@@ -115,15 +111,6 @@ export function travelled(t: number, total: number, way: number): number {
   const spare = (ACCEL * seconds) ** 2 - 4 * ACCEL * way
   const ramp = spare > 0 ? ((ACCEL * seconds - Math.sqrt(spare)) / 2 / ACCEL) * 1000 : total / 2
   return (t < ramp ? (t * t) / (2 * ramp) : t - ramp / 2) / (total - ramp)
-}
-
-/**
- * How long the train stands at a stop the results give one time for (they leave out how long it stops there, so it
- * would pass through without stopping, and crawl to the next). What a run at town speed leaves over, within reason.
- */
-export function standing(total: number, way: number): number {
-  const run = (way / TOWN_SPEED + TOWN_SPEED / ACCEL) * 1000
-  return Math.min(Math.max(total - run, MIN_STOP_MS), MAX_STOP_MS, total / 3)
 }
 
 /** How far along the path the train is, in metres. Undefined on a stretch between stations that are not on the map. */
@@ -140,8 +127,7 @@ export function trainMeters(ride: Ride, path: RidePath, now: NaiveTime): number 
     way = path.stops[stop + 1]! - from
   // A walk between two stations goes at one pace.
   if (ahead.walk) return from + way * Math.min(1, Math.max(0, (now - start) / Math.max(1, total)))
-  const stands = stop > 0 && !here.isChange && reach(here) === start ? standing(total, way) : 0
-  return from + way * travelled(now - start - stands, total - stands, way)
+  return from + way * travelled(now - start, total, way)
 }
 
 /** The fastest a train is drawn when it makes up for a new delay, in m/s (160 km/h). */
@@ -162,6 +148,25 @@ export function easeTrain(shown: number, target: number, before: number, seconds
   if (gap < 0) return shown + ran * 0.4
   const extra = Math.min(15, gap / 4) * seconds
   return Math.min(target, shown + Math.max(ran, Math.min(ran + extra, TOP_SPEED * seconds)))
+}
+
+/** How long a train that is behind its place still stands at a stop, in seconds. */
+const CATCH_UP_STAND = 40
+
+/** The stop the drawn train last came to, and when, in milliseconds. */
+export interface Call {
+  m: number
+  time: number
+}
+
+/**
+ * Keeps a train that catches up from running through a stop: moving from `shown` to `next`, it halts at the first stop
+ * on the way and stands there. `call` is what this gave the last time.
+ */
+export function callAtStops(shown: number, next: number, stops: number[], call: Call | undefined, time: number) {
+  if (call && shown === call.m && time - call.time < CATCH_UP_STAND * 1000) return { shown, call }
+  const stop = stops.find((m) => m > shown && m <= next)
+  return stop === undefined ? { shown: next, call } : { shown: stop, call: { m: stop, time } }
 }
 
 /** The part of the path between two distances along it. */

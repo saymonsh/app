@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test"
 import type { RouteItem, Train } from "@/lib/api/types"
 import { naiveFromParts } from "@/lib/time"
 import {
+  callAtStops,
   easeTrain,
   legPath,
   meters,
   pathPart,
   restOfRun,
   ridePath,
-  standing,
   stationPoint,
   trainMeters,
   travelled,
@@ -169,15 +169,10 @@ describe("rail-path", () => {
     expect(top(42_900, 20)).toBeLessThan(160)
     // From standing, half a metre a second faster each second.
     expect(travelled(10_000, 20 * 60_000, 42_900) * 42_900).toBeCloseTo(25)
-    // HaHagana to HaShalom, 2.4 km in 5 minutes: it stands a third of them, and does not crawl.
-    expect(standing(5 * 60_000, 2400)).toBe(100_000)
-    expect(top(2400, 5 - 100 / 60)).toBeGreaterThan(45)
-    // A long run leaves nothing over: a short stop.
-    expect(standing(20 * 60_000, 42_900)).toBe(40_000)
     // Too far for the time at this acceleration: still from end to end.
     expect(travelled(30_000, 60_000, 5000)).toBeCloseTo(0.5)
   })
-  test("a train stands at a stop that has one time, and starts at once where it has two", () => {
+  test("a train stands at a stop until its time, and is on its way after it", () => {
     const via = (arrival: string, departure: string) =>
       ({
         trains: [
@@ -194,13 +189,18 @@ describe("rail-path", () => {
           },
         ],
       }) as unknown as RouteItem
-    const moved = (route: RouteItem) => {
-      const ride = rideProgress(route, at("10:13") + 30_000)
+    const moved = (route: RouteItem, seconds: number) => {
+      const now = at("10:13") + seconds * 1000
+      const ride = rideProgress(route, now)
       const path = ridePath(ride)
-      return trainMeters(ride, path, at("10:13") + 30_000)! - path.stops[1]!
+      return trainMeters(ride, path, now)! - path.stops[1]!
     }
-    expect(moved(via("10:13", "10:13"))).toBe(0)
-    expect(moved(via("10:11", "10:13"))).toBeGreaterThan(0)
+    expect(moved(via("10:13", "10:13"), -70)).toBeLessThan(0)
+    expect(moved(via("10:13", "10:13"), -59)).toBe(0)
+    expect(moved(via("10:13", "10:13"), -1)).toBe(0)
+    expect(moved(via("10:13", "10:13"), 30)).toBeGreaterThan(0)
+    expect(moved(via("10:11", "10:13"), -110)).toBe(0)
+    expect(moved(via("10:11", "10:13"), 30)).toBeGreaterThan(0)
   })
   test("the train is at the station, then on the track between stations", () => {
     const train = (n: number, from: string, to: string, dep: string, arr: string) =>
@@ -292,6 +292,14 @@ describe("a new delay", () => {
     expect(Math.max(...early.speeds)).toBeLessThan(45)
     expect(early.seconds).toBeLessThan(180)
   })
+  test("a train that catches up stands at a stop on its way", () => {
+    const stops = [0, 500, 900]
+    expect(callAtStops(480, 490, stops, undefined, 0)).toEqual({ shown: 490, call: undefined })
+    const { shown, call } = callAtStops(490, 510, stops, undefined, 1000)
+    expect(shown).toBe(500)
+    expect(callAtStops(shown, 520, stops, call, 40_000).shown).toBe(500)
+    expect(callAtStops(shown, 520, stops, call, 41_000).shown).toBe(520)
+  })
   test("in place it stays in place; very far off it is put there at once", () => {
     expect(easeTrain(100, 100.4, 100, 1 / 60)).toBeCloseTo(100.4)
     expect(easeTrain(100, 100, 100, 1 / 60)).toBe(100)
@@ -332,9 +340,12 @@ describe("the train the rider waits for", () => {
       return [stops[t.stop]!.stationId, t.fraction]
     }
     expect(place("08:50")).toEqual(["2300", 0])
-    expect(place("09:15")).toEqual(["2300", 0.5])
+    expect(place("09:15")).toEqual(["2300", 15 / 29]) // in at 09:29
     expect(place("09:40", 10)).toEqual(["3300", 0])
-    expect(place("10:05", 10)).toEqual(["3500", expect.closeTo(2 / 3)])
+    // In 40 seconds before it leaves, late as it is.
+    expect(place("10:05", 10)).toEqual(["3500", expect.closeTo(10 / (15 - 40 / 60))])
+    expect(place("10:09", 10)).toEqual(["3500", expect.closeTo(14 / (15 - 40 / 60))])
+    expect(wait([first()], at("09:59") + 1000)!.status).toEqual({ kind: "atStation", stop: 3, minutes: 1 })
     expect(wait([first()], at("10:00"))).toBeUndefined()
   })
   test("only while waiting, and not for a train that starts there or is cancelled", () => {
@@ -354,7 +365,7 @@ describe("the train the rider waits for", () => {
     expect(wait(same, at("10:10"))!.stops.map((s) => s.stationId)).toEqual(["7300", "4600", "680"])
     expect(wait([train(1, "3300", "3500", at("09:30"), at("09:45"), run), second], at("09:50"))!.train).toEqual({
       stop: 0,
-      fraction: 0.25,
+      fraction: 10 / 39,
     })
   })
   test("a run over midnight, and stations it skips", () => {
@@ -368,6 +379,6 @@ describe("the train the rider waits for", () => {
     const midnight = at("00:00")
     const ride = wait([train(1, "4600", "680", midnight + 10 * 60_000, midnight + 40 * 60_000, night)], midnight)!
     expect(ride.stops.map((s) => s.stationId)).toEqual(["2300", "3500", "4600", "680"])
-    expect(ride.train).toEqual({ stop: 1, fraction: 0.5 })
+    expect(ride.train).toEqual({ stop: 1, fraction: 10 / 19 })
   })
 })

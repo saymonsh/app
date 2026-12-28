@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { RouteItem, Train } from "@/lib/api/types"
 import { naiveFromParts } from "@/lib/time"
-import { nextChange, rideProgress, sameTrip, stopKey } from "./ride"
+import { holdRide, nextChange, rideProgress, sameTrip, stopKey } from "./ride"
 
 const at = (time: string) => naiveFromParts("2026-12-21", time)
 const train = (
@@ -172,6 +172,50 @@ describe("rideProgress", () => {
   })
   test("never counts down to 0 minutes", () => {
     expect(rideProgress(route, naiveFromParts("2026-12-21", "10:01") + 40_000).status).toEqual({ kind: "waiting", minutes: 1 })
+  })
+})
+
+describe("a stop the results give one time for", () => {
+  const trip = (delay: number) =>
+    ({
+      trains: [
+        train(1, "3700", "680", "10:00", "10:40", delay, [
+          ["4600", "10:06", "10:06"],
+          ["4900", "10:09", "10:09"],
+          ["8600", "10:20", "10:20"],
+        ]),
+      ],
+    }) as RouteItem
+  const seconds = (time: string, s: number) => at(time) + s * 1000
+  const standing = (r: ReturnType<typeof rideProgress>, i: number) =>
+    (r.stops[i]!.expectedDeparture! - r.stops[i]!.expectedArrival!) / 1000
+
+  test("the train is in a minute before it leaves, or 40 seconds when late", () => {
+    expect(rideProgress(trip(0), seconds("10:05", -5)).status.kind).toBe("moving")
+    expect(rideProgress(trip(0), seconds("10:05", 5)).status).toEqual({ kind: "atStation", stop: 1, minutes: 1 })
+    expect(rideProgress(trip(0), seconds("10:06", 5)).status).toMatchObject({ kind: "moving", stop: 2 })
+    expect(standing(rideProgress(trip(3), at("10:00")), 1)).toBe(40)
+  })
+  test("a delay that shrinks does not skip a stop", () => {
+    const now = seconds("10:08", 0) // 3 late: due at the first stop at 10:08:20
+    const before = rideProgress(trip(3), now)
+    expect(rideProgress(trip(0), now).status).toMatchObject({ kind: "atStation", stop: 2 }) // without the hold it is one on
+    const hold = holdRide(before, now)
+    const calls = new Map<number, number>()
+    for (let time = now; time < at("10:21"); time += 1000) {
+      const { status } = rideProgress(trip(0), time, null, hold)
+      if (status.kind === "atStation") calls.set(status.stop, (calls.get(status.stop) ?? 0) + 1)
+    }
+    expect([...calls.keys()]).toEqual([1, 2, 3])
+    expect(Math.min(...calls.values())).toBeGreaterThanOrEqual(40)
+    // By then it is on time again.
+    expect(rideProgress(trip(0), now, null, hold).stops[3]!.expectedDeparture).toBe(at("10:20"))
+  })
+  test("a delay that grows while the train stands keeps it there", () => {
+    const now = seconds("10:05", 30)
+    const hold = holdRide(rideProgress(trip(0), now), now)
+    expect(rideProgress(trip(1), now).status.kind).toBe("moving")
+    expect(rideProgress(trip(1), now, null, hold).status).toEqual({ kind: "atStation", stop: 1, minutes: 2 })
   })
 })
 
