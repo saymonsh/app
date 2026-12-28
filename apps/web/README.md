@@ -46,6 +46,13 @@ The live ride's background map (~93 MB) is kept out of the code branches. `dev` 
 `saymonsh/app` into `.map/`, check its sha256 and cut it into `public/map/`. `build` fails if it cannot get the right file;
 `dev` only warns. `scripts/build-map.ts` explains how to publish a newer map.
 
+### Train positions in the live ride
+
+During a live ride the server reads where the ride's trains are by GPS (`src/lib/api/train-fixes.ts`) from the files that the Public
+Knowledge Workshop (Hasadna) publishes every minute out of the Ministry of Transport's real-time feed. The browser gets only its own
+trains, and turns each place into how late the train runs (`src/lib/train-fix.ts`). A place that is old, off the track or stuck is not
+used; without one the ride goes by the timetable and the railway's delay. `TRAIN_POSITIONS_BASE` points it at another server.
+
 ### Station data & photos
 
 Stations and their photos live in the shared `@better-rail/stations` workspace package. The web copies

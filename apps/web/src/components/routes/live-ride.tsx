@@ -1,14 +1,19 @@
-import { lazy, Suspense, useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { X } from "lucide-react"
 import type { RouteItem } from "@/lib/api/types"
+import { trainFixesQueryOptions } from "@/lib/api/queries"
 import { awaitedRide, holdRide, nextChange, rideProgress, stopKey, type Hold, type RideStop } from "@/lib/ride"
 import { naiveNow, setServerClock } from "@/lib/time"
+import { driftNow, driftOf, FIX_MAX_AGE_MS, type Drift } from "@/lib/train-fix"
 import { stationNameById } from "@/data/stations"
 import { useLocale, useT } from "@/i18n"
 import { cn } from "@/lib/cn"
 
 const TICK_MS = 15_000
 const STALE_MS = 2 * 60_000
+/** Trains are looked for by GPS from this long before the trip: the one the rider waits for may be hours on its way. */
+const GPS_BEFORE_MS = 3 * 60 * 60_000
 
 // The map, Leaflet and the track file load only once a ride is open; with no network then, the ride shows without it.
 const RideMap = lazy(() => import("./ride-map").catch(() => ({ default: MapFailed })))
@@ -26,7 +31,7 @@ export interface TrainPlace {
 
 /** "I'm on this train": where the trip is now. The route itself refreshes every minute with the search results. */
 export function LiveRide({
-  route,
+  route: timetable,
   left,
   onLeft,
   onTrain,
@@ -60,22 +65,51 @@ export function LiveRide({
       .catch(() => {})
   }, [])
 
+  // Where the trip's trains are by their GPS: it moves their expected times, so everything below follows it.
+  const running = now > timetable.departureTime - GPS_BEFORE_MS && !timetable.isCancelled
+  const gps = useQuery({ ...trainFixesQueryOptions(timetable.trains.map((tr) => tr.trainNumber)), enabled: running })
+  const [drifts, setDrifts] = useState<Record<number, Drift>>({})
+  const [used, setUsed] = useState<typeof gps.data>()
+  if (gps.data && gps.data !== used) {
+    setUsed(gps.data)
+    const next = { ...drifts }
+    for (const train of timetable.trains) {
+      const fix = gps.data[train.trainNumber]
+      if (!fix) continue
+      const time = naiveNow(new Date(fix.at))
+      if (naiveNow() - time > FIX_MAX_AGE_MS) continue
+      const ms = driftOf(train, fix, time, driftNow(drifts[train.trainNumber], train.delay))
+      if (ms !== undefined) next[train.trainNumber] = { ms, delay: train.delay, at: time }
+    }
+    setDrifts(next)
+  }
+  /** Until the first answer the train is only estimated: it is then put in its place at once, and no stop counts as left before. */
+  const placed = !running || used !== undefined || gps.isError
+  const route = useMemo(
+    () => ({
+      ...timetable,
+      trains: timetable.trains.map((tr) => ({ ...tr, drift: driftNow(drifts[tr.trainNumber], tr.delay) })),
+    }),
+    [timetable, drifts],
+  )
+
   // When the delay changes, the train goes on from where it was seen: it does not skip a stop, or go back from one.
-  const [known, setKnown] = useState<{ route: RouteItem; hold: Hold | null; awaitedHold: Hold | null }>({
+  const [known, setKnown] = useState<{ route: RouteItem; placed: boolean; hold: Hold | null; awaitedHold: Hold | null }>({
     route,
+    placed,
     hold: null,
     awaitedHold: null,
   })
   let { hold, awaitedHold } = known
-  if (known.route !== route) {
-    const delays = (r: RouteItem) => r.trains.map((tr) => tr.delay).join(",")
-    if (delays(known.route) !== delays(route)) {
+  if (known.route !== route || known.placed !== placed) {
+    const delays = (r: RouteItem) => r.trains.map((tr) => `${tr.delay}+${tr.drift}`).join(",")
+    if (known.placed && delays(known.route) !== delays(route)) {
       const time = naiveNow()
       const before = rideProgress(known.route, time, left, hold)
       awaitedHold = holdRide(awaitedRide(known.route, before, time, awaitedHold), time)
       hold = holdRide(before, time)
     }
-    setKnown({ route, hold, awaitedHold })
+    setKnown({ route, placed, hold, awaitedHold })
   }
 
   const ride = rideProgress(route, now, left, hold)
@@ -92,8 +126,8 @@ export function LiveRide({
   const seen = stops.map((s) => s.state).lastIndexOf("passed")
   const seenKey = seen > stops.findIndex((s) => stopKey(s) === left) ? stopKey(stops[seen]!) : null
   useEffect(() => {
-    if (seenKey) onLeft(seenKey)
-  }, [seenKey, onLeft])
+    if (seenKey && placed) onLeft(seenKey)
+  }, [seenKey, onLeft, placed])
   const seenTrain = awaited ?? ride
   const { stationId: from, trainNumber } = seenTrain.stops[seenTrain.train.stop]!
   const to = seenTrain.stops[seenTrain.train.stop + 1]?.stationId
@@ -101,6 +135,8 @@ export function LiveRide({
   useEffect(() => onTrain({ trainNumber, from, to, fraction }), [onTrain, trainNumber, from, to, fraction])
   const stationName = (id: string) => stationNameById(id, locale) || t("ride.station", { id })
   const name = (stop: RideStop) => stationName(stop.stationId)
+  const drift = drifts[trainNumber]
+  const gpsAge = drift && status.kind !== "arrived" ? now - drift.at : Infinity
   const age = updatedAt === null ? 0 : Date.now() - updatedAt
   const stale = age > STALE_MS && !refreshing
   const endsEarly = route.trains.filter((tr) => tr.isLastStopChanged)
@@ -164,10 +200,13 @@ export function LiveRide({
           train={route.trains.find((tr) => tr.trainNumber === trainNumber)}
           dim={updatedAt === null || stale}
           cancelled={route.isCancelled}
+          placed={placed}
         />
       </Suspense>
 
-      <p className="mt-2 text-[12px] text-muted">{t("ride.estimate")}</p>
+      <p className="mt-2 text-[12px] text-muted">
+        {gpsAge <= FIX_MAX_AGE_MS ? t("ride.gps", { minutes: Math.max(1, Math.round(gpsAge / 60_000)) }) : t("ride.estimate")}
+      </p>
     </section>
   )
 }

@@ -138,6 +138,7 @@ export const he = {
   "ride.stop": "סיום מעקב",
   "ride.title": "מעקב נסיעה",
   "ride.estimate": "מיקום משוער לפי לוח הזמנים והעיכוב",
+  "ride.gps": "מיקום לפי GPS, לפני {minutes} דק׳",
   "ride.waiting": "הרכבת יוצאת מ{station} בעוד {minutes} דק׳",
   "ride.moving": "בדרך ל{station}, עוד {minutes} דק׳",
   "ride.atStation": "בתחנת {station}, יוצאת בעוד {minutes} דק׳",
